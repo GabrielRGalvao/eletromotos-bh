@@ -1,11 +1,11 @@
 
 package br.com.eletromotosbh.auth;
 
+import br.com.eletromotosbh.usuario.UsuarioRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
@@ -31,17 +31,17 @@ public class AuthController {
     private final AuthenticationManager authenticationManager;
     private final SecurityContextRepository securityContextRepository;
     private final CookieCsrfTokenRepository csrfTokenRepository;
-    private final AdministradorProperties administrador;
+    private final UsuarioRepository usuarioRepository;
 
     public AuthController(
             AuthenticationManager authenticationManager,
             SecurityContextRepository securityContextRepository,
             CookieCsrfTokenRepository csrfTokenRepository,
-            AdministradorProperties administrador) {
+            UsuarioRepository usuarioRepository) {
         this.authenticationManager = authenticationManager;
         this.securityContextRepository = securityContextRepository;
         this.csrfTokenRepository = csrfTokenRepository;
-        this.administrador = administrador;
+        this.usuarioRepository = usuarioRepository;
     }
 
     @GetMapping("/csrf")
@@ -62,7 +62,7 @@ public class AuthController {
                     UsernamePasswordAuthenticationToken.unauthenticated(
                             request.email().trim().toLowerCase(),
                             request.senha()));
-        } catch (AuthenticationException exception) {
+        } catch (org.springframework.security.core.AuthenticationException exception) {
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
                     "E-mail ou senha inválidos");
@@ -82,12 +82,12 @@ public class AuthController {
 
         csrfTokenRepository.saveToken(null, httpRequest, httpResponse);
 
-        return usuarioAtual();
+        return usuarioAtual(autenticacao);
     }
 
     @GetMapping("/me")
-    public UsuarioAutenticadoResponse me() {
-        return usuarioAtual();
+    public UsuarioAutenticadoResponse me(Authentication autenticacao) {
+        return usuarioAtual(autenticacao);
     }
 
     @PostMapping("/logout")
@@ -106,15 +106,21 @@ public class AuthController {
         SecurityContextHolder.clearContext();
     }
 
-    private UsuarioAutenticadoResponse usuarioAtual() {
-        String nome = administrador.nome();
+    private UsuarioAutenticadoResponse usuarioAtual(Authentication autenticacao) {
+        var usuario = usuarioRepository.findByEmailIgnoreCase(autenticacao.getName())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Usuário autenticado não encontrado"));
 
-        if (nome == null || nome.isBlank()) {
-            nome = "Administrador";
-        }
+        Long mecanicoId = usuario.getMecanico() != null
+                ? usuario.getMecanico().getId()
+                : null;
 
         return new UsuarioAutenticadoResponse(
-                nome,
-                administrador.email());
+                usuario.getId(),
+                usuario.getNome(),
+                usuario.getEmail(),
+                usuario.getPerfil(),
+                mecanicoId);
     }
 }

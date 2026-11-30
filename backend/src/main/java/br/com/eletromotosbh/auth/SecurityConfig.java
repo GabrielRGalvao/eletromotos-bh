@@ -1,33 +1,34 @@
 
 package br.com.eletromotosbh.auth;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
 import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.util.StringUtils;
-
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 
 import java.util.function.Supplier;
 
@@ -42,30 +43,11 @@ public class SecurityConfig {
         }
 
         @Bean
-        public UserDetailsService userDetailsService(
-                        AdministradorProperties administrador,
-                        PasswordEncoder passwordEncoder) {
-
-                if (administrador.email() == null || administrador.email().isBlank()
-                                || administrador.senha() == null || administrador.senha().isBlank()) {
-                        throw new IllegalStateException(
-                                        "Defina APP_ADMIN_EMAIL e APP_ADMIN_SENHA no arquivo .env");
-                }
-
-                var usuario = User.withUsername(administrador.email().trim().toLowerCase())
-                                .password(passwordEncoder.encode(administrador.senha()))
-                                .roles("ADMIN")
-                                .build();
-
-                return new InMemoryUserDetailsManager(usuario);
-        }
-
-        @Bean
         public AuthenticationManager authenticationManager(
-                        UserDetailsService userDetailsService,
+                        UsuarioDetailsService usuarioDetailsService,
                         PasswordEncoder passwordEncoder) {
 
-                var provider = new DaoAuthenticationProvider(userDetailsService);
+                var provider = new DaoAuthenticationProvider(usuarioDetailsService);
                 provider.setPasswordEncoder(passwordEncoder);
 
                 return new ProviderManager(provider);
@@ -93,10 +75,23 @@ public class SecurityConfig {
         }
 
         @Bean
+        public FilterRegistrationBean<UsuarioAtivoFilter> usuarioAtivoFilterRegistration(
+                        UsuarioAtivoFilter usuarioAtivoFilter) {
+
+                FilterRegistrationBean<UsuarioAtivoFilter> registration = new FilterRegistrationBean<>(
+                                usuarioAtivoFilter);
+
+                registration.setEnabled(false);
+
+                return registration;
+        }
+
+        @Bean
         public SecurityFilterChain securityFilterChain(
                         HttpSecurity http,
                         SecurityContextRepository securityContextRepository,
-                        CookieCsrfTokenRepository csrfTokenRepository) throws Exception {
+                        CookieCsrfTokenRepository csrfTokenRepository,
+                        UsuarioAtivoFilter usuarioAtivoFilter) throws Exception {
 
                 return http
                                 .csrf(csrf -> csrf
@@ -110,13 +105,45 @@ public class SecurityConfig {
                                                 .requireExplicitSave(true))
                                 .sessionManagement(session -> session
                                                 .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
+                                .exceptionHandling(exceptions -> exceptions
+                                                .authenticationEntryPoint(
+                                                                new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                                 .authorizeHttpRequests(autorizacoes -> autorizacoes
                                                 .requestMatchers(
                                                                 "/api/auth/login",
                                                                 "/api/auth/csrf",
                                                                 "/api/status")
                                                 .permitAll()
+
+                                                .requestMatchers("/api/usuarios/**")
+                                                .hasRole("ADMINISTRADOR")
+
+                                                .requestMatchers(
+                                                                org.springframework.http.HttpMethod.POST,
+                                                                "/api/mecanicos")
+                                                .hasRole("ADMINISTRADOR")
+
+                                                .requestMatchers(
+                                                                org.springframework.http.HttpMethod.PUT,
+                                                                "/api/mecanicos/**")
+                                                .hasRole("ADMINISTRADOR")
+
+                                                .requestMatchers(
+                                                                org.springframework.http.HttpMethod.PATCH,
+                                                                "/api/mecanicos/**")
+                                                .hasRole("ADMINISTRADOR")
+
+                                                .requestMatchers(
+                                                                "/api/clientes/**",
+                                                                "/api/agendamentos/**",
+                                                                "/api/ordens-servico/**",
+                                                                "/api/mecanicos/**")
+                                                .authenticated()
+
                                                 .anyRequest().authenticated())
+                                .addFilterAfter(
+                                                usuarioAtivoFilter,
+                                                AnonymousAuthenticationFilter.class)
                                 .build();
         }
 

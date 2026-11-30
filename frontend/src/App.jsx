@@ -3,6 +3,7 @@ import ClientesPage from "./pages/ClientesPage";
 import MecanicosPage from "./pages/MecanicosPage";
 import AgendamentosPage from "./pages/AgendamentosPage";
 import OrdensServicoPage from "./pages/OrdensServicoPage";
+import UsuariosPage from "./pages/UsuariosPage";
 import LoginPage from "./pages/LoginPage";
 import { obterSessao, sair } from "./services/authService";
 
@@ -30,6 +31,13 @@ const paginas = [
     titulo: "Ordens de serviço",
     descricao: "Acompanhamento dos serviços da oficina",
     icone: "▤",
+  },
+  {
+    id: "usuarios",
+    titulo: "Usuários",
+    descricao: "Gerenciamento de acessos e permissões",
+    icone: "♙",
+    somenteAdministrador: true,
   },
 ];
 
@@ -64,7 +72,11 @@ export default function App() {
     setMenuAberto(false);
   }
 
-  const paginaAtual = paginas.find((item) => item.id === pagina);
+  const paginasVisiveis = paginas.filter(
+    (item) => !item.somenteAdministrador || usuario?.perfil === "ADMINISTRADOR",
+  );
+
+  const paginaAtual = paginasVisiveis.find((item) => item.id === pagina);
 
   if (usuario === undefined) {
     return (
@@ -109,7 +121,7 @@ export default function App() {
         <nav className="menu-navegacao" aria-label="Menu principal">
           <span className="menu-legenda">MENU PRINCIPAL</span>
 
-          {paginas.map((item) => (
+          {paginasVisiveis.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -165,7 +177,7 @@ export default function App() {
 
               <div className="usuario-dados">
                 <strong>{usuario.nome}</strong>
-                <span>Usuário do sistema</span>
+                <span>{usuario.perfil}</span>
               </div>
             </div>
 
@@ -189,17 +201,17 @@ export default function App() {
           </div>
 
           <div className="conteudo-paginas">
-            <div hidden={pagina !== "clientes"}>
-              <ClientesPage />
-            </div>
+            {pagina === "clientes" && <ClientesPage />}
 
-            <div hidden={pagina !== "mecanicos"}>
-              {pagina === "mecanicos" && <MecanicosPage />}
-            </div>
+            {pagina === "mecanicos" && <MecanicosPage />}
 
             {pagina === "agendamentos" && <AgendamentosPage />}
 
             {pagina === "ordens-servico" && <OrdensServicoPage />}
+
+            {pagina === "usuarios" && usuario.perfil === "ADMINISTRADOR" && (
+              <UsuariosPage />
+            )}
           </div>
         </main>
       </div>

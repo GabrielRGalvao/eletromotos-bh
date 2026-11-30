@@ -1,7 +1,12 @@
+
 package br.com.eletromotosbh.auth;
 
+import br.com.eletromotosbh.usuario.PerfilUsuario;
+
 public record UsuarioAutenticadoResponse(
-        String nome,
-        String email
-) {
+                Long id,
+                String nome,
+                String email,
+                PerfilUsuario perfil,
+                Long mecanicoId) {
 }
