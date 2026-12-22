@@ -1,5 +1,8 @@
 import { useRef, useState } from "react";
 import { receberAgendamento } from "../services/ordemServicoService";
+import { mensagemErro } from "../services/api";
+import { formatarData } from "../utils/formatacao";
+import { ACEITAR_VIDEO, AJUDA_VIDEO, validarVideo } from "../utils/video";
 
 const valoresIniciais = {
   agendamentoId: "",
@@ -8,18 +11,6 @@ const valoresIniciais = {
   observacoesRecebimento: "",
   video: null,
 };
-
-const tiposAceitos = ["video/mp4", "video/webm", "video/quicktime"];
-
-function formatarData(data) {
-  return data.split("-").reverse().join("/");
-}
-
-function mensagemErro(erro) {
-  return erro instanceof TypeError
-    ? "Não foi possível conectar ao servidor. Tente novamente."
-    : erro.message;
-}
 
 function Campo({ id, rotulo, erro, children }) {
   return (
@@ -97,12 +88,10 @@ export default function RecebimentoForm({ agendamentos, onSalvo }) {
       erros.acessoriosRecebidos = "Informe os acessórios ou escreva Nenhum";
     }
 
-    if (dados.video) {
-      if (!tiposAceitos.includes(dados.video.type)) {
-        erros.video = "Envie um vídeo MP4, WebM ou MOV";
-      } else if (dados.video.size > 100 * 1024 * 1024) {
-        erros.video = "O vídeo deve ter no máximo 100 MB";
-      }
+    const erroVideo = validarVideo(dados.video);
+
+    if (erroVideo) {
+      erros.video = erroVideo;
     }
 
     setErrosCampos(erros);
@@ -155,7 +144,7 @@ export default function RecebimentoForm({ agendamentos, onSalvo }) {
 
             <Campo
               id="recebimento-agendamento"
-              rotulo="Agendamento"
+              rotulo="Agendamento *"
               erro={errosCampos.agendamentoId}
             >
               <select
@@ -181,7 +170,7 @@ export default function RecebimentoForm({ agendamentos, onSalvo }) {
             </Campo>
 
             <fieldset className="grupo-opcoes">
-              <legend>Carregador recebido?</legend>
+              <legend>Carregador recebido? *</legend>
 
               <label>
                 <input
@@ -214,7 +203,7 @@ export default function RecebimentoForm({ agendamentos, onSalvo }) {
 
             <Campo
               id="recebimento-acessorios"
-              rotulo="Acessórios recebidos"
+              rotulo="Acessórios recebidos *"
               erro={errosCampos.acessoriosRecebidos}
             >
               <textarea
@@ -232,7 +221,7 @@ export default function RecebimentoForm({ agendamentos, onSalvo }) {
 
             <Campo
               id="recebimento-observacoes"
-              rotulo="Observações do recebimento"
+              rotulo="Observações do recebimento — opcional"
               erro={errosCampos.observacoesRecebimento}
             >
               <textarea
@@ -247,7 +236,7 @@ export default function RecebimentoForm({ agendamentos, onSalvo }) {
 
             <Campo
               id="recebimento-video"
-              rotulo="Vídeo de vistoria de entrada (opcional)"
+              rotulo="Vídeo de vistoria de entrada — opcional"
               erro={errosCampos.video}
             >
               <input
@@ -255,15 +244,12 @@ export default function RecebimentoForm({ agendamentos, onSalvo }) {
                 id="recebimento-video"
                 name="video"
                 type="file"
-                accept="video/mp4,video/webm,video/quicktime"
+                accept={ACEITAR_VIDEO}
                 onChange={alterarVideo}
                 aria-invalid={Boolean(errosCampos.video)}
               />
 
-              <span className="ajuda-campo">
-                Formatos aceitos: MP4, WebM ou MOV. Máximo: 100 MB. O vídeo não
-                é obrigatório.
-              </span>
+              <span className="ajuda-campo">{AJUDA_VIDEO}</span>
             </Campo>
 
             <button type="submit">

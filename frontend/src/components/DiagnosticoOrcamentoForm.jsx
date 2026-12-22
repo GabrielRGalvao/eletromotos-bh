@@ -1,16 +1,11 @@
 import { useState } from 'react'
 import { registrarDiagnostico } from '../services/ordemServicoService'
+import { mensagemErro } from '../services/api'
 
 const valoresIniciais = {
   diagnostico: '',
   descricaoOrcamento: '',
   valorOrcamento: '',
-}
-
-function mensagemErro(erro) {
-  return erro instanceof TypeError
-    ? 'Não foi possível conectar ao servidor. Tente novamente.'
-    : erro.message
 }
 
 export default function DiagnosticoOrcamentoForm({
@@ -97,7 +92,7 @@ export default function DiagnosticoOrcamentoForm({
       <fieldset disabled={salvando}>
         <div className="campo">
           <label htmlFor={`diagnostico-${ordemServico.id}`}>
-            Diagnóstico
+            Diagnóstico *
           </label>
 
           <textarea
@@ -120,7 +115,7 @@ export default function DiagnosticoOrcamentoForm({
 
         <div className="campo">
           <label htmlFor={`orcamento-${ordemServico.id}`}>
-            Descrição do orçamento
+            Descrição do orçamento *
           </label>
 
           <textarea
@@ -145,7 +140,7 @@ export default function DiagnosticoOrcamentoForm({
 
         <div className="campo">
           <label htmlFor={`valor-${ordemServico.id}`}>
-            Valor do orçamento (R$)
+            Valor do orçamento (R$) *
           </label>
 
           <input

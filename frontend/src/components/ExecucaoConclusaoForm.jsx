@@ -3,12 +3,8 @@ import {
   concluirOrdemServico,
   iniciarExecucao,
 } from '../services/ordemServicoService'
-
-function mensagemErro(erro) {
-  return erro instanceof TypeError
-    ? 'Não foi possível conectar ao servidor. Tente novamente.'
-    : erro.message
-}
+import { mensagemErro } from '../services/api'
+import useConfirmacao from '../hooks/useConfirmacao'
 
 export default function ExecucaoConclusaoForm({
   ordemServico,
@@ -18,9 +14,18 @@ export default function ExecucaoConclusaoForm({
     useState('')
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
+  const [confirmar, dialogoConfirmacao] = useConfirmacao()
 
   async function iniciar() {
     if (salvando) return
+
+    const confirmou = await confirmar({
+      titulo: 'Iniciar execução',
+      mensagem: `Iniciar a execução do serviço da OS #${ordemServico.id}? O início fica registrado no histórico.`,
+      textoConfirmar: 'Iniciar execução',
+    })
+
+    if (!confirmou) return
 
     setSalvando(true)
     setErro('')
@@ -62,6 +67,8 @@ export default function ExecucaoConclusaoForm({
   if (ordemServico.status === 'APROVADO') {
     return (
       <section className="formulario-cartao">
+        {dialogoConfirmacao}
+
         <h3>Execução do serviço</h3>
 
         <button
@@ -90,12 +97,16 @@ export default function ExecucaoConclusaoForm({
       onSubmit={concluir}
       noValidate
     >
-      <h3>Concluir e liberar veículo</h3>
+      <h3>Conclusão técnica do serviço</h3>
+
+      <p>
+        Depois da conclusão, o veículo fica pronto para a entrega ao cliente.
+      </p>
 
       <fieldset disabled={salvando}>
         <div className="campo">
           <label htmlFor={`conclusao-${ordemServico.id}`}>
-            Observações de conclusão
+            Serviço realizado — opcional
           </label>
 
           <textarea
@@ -113,7 +124,7 @@ export default function ExecucaoConclusaoForm({
         <button type="submit" className="botao-sucesso">
           {salvando
             ? 'Concluindo...'
-            : 'Concluir ordem de serviço'}
+            : 'Registrar conclusão do serviço'}
         </button>
       </fieldset>
 

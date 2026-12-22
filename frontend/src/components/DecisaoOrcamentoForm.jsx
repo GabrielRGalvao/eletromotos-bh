@@ -2,12 +2,8 @@ import { useState } from 'react'
 import {
   registrarDecisaoOrcamento,
 } from '../services/ordemServicoService'
-
-function mensagemErro(erro) {
-  return erro instanceof TypeError
-    ? 'Não foi possível conectar ao servidor. Tente novamente.'
-    : erro.message
-}
+import { mensagemErro } from '../services/api'
+import useConfirmacao from '../hooks/useConfirmacao'
 
 export default function DecisaoOrcamentoForm({
   ordemServico,
@@ -16,9 +12,30 @@ export default function DecisaoOrcamentoForm({
   const [observacao, setObservacao] = useState('')
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
+  const [confirmar, dialogoConfirmacao] = useConfirmacao()
 
   async function registrarDecisao(aprovado) {
     if (salvando) return
+
+    // A decisão fica registrada no histórico e não pode ser alterada depois.
+    const confirmou = await confirmar(
+      aprovado
+        ? {
+            titulo: 'Aprovar orçamento',
+            mensagem:
+              'Confirmar a aprovação do orçamento pelo cliente? A decisão fica registrada no histórico e não pode ser alterada.',
+            textoConfirmar: 'Aprovar orçamento',
+          }
+        : {
+            titulo: 'Reprovar orçamento',
+            mensagem:
+              'Confirmar a reprovação do orçamento pelo cliente? O serviço não será executado e o veículo seguirá para devolução. A decisão não pode ser alterada.',
+            textoConfirmar: 'Reprovar orçamento',
+            perigo: true,
+          }
+    )
+
+    if (!confirmou) return
 
     setSalvando(true)
     setErro('')
@@ -42,11 +59,13 @@ export default function DecisaoOrcamentoForm({
 
   return (
     <section className="formulario-cartao">
+      {dialogoConfirmacao}
+
       <h3>Decisão do cliente</h3>
 
       <div className="campo">
         <label htmlFor={`decisao-${ordemServico.id}`}>
-          Observação da decisão
+          Observação da decisão — opcional
         </label>
 
         <textarea

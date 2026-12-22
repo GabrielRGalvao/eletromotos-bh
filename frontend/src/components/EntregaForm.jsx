@@ -1,28 +1,9 @@
 import { useState } from "react";
 import { registrarEntrega } from "../services/ordemServicoService";
+import { mensagemErro } from "../services/api";
+import { ACEITAR_VIDEO, AJUDA_VIDEO, validarVideo } from "../utils/video";
 
-const TAMANHO_MAXIMO = 100 * 1024 * 1024;
-
-const TIPOS_VIDEO = ["video/mp4", "video/webm", "video/quicktime"];
-
-const EXTENSOES_VIDEO = [".mp4", ".webm", ".mov"];
-
-function mensagemErro(erro) {
-  return erro instanceof TypeError
-    ? "Não foi possível conectar ao servidor. Tente novamente."
-    : erro.message;
-}
-
-function videoValido(video) {
-  const nome = video.name.toLowerCase();
-
-  return (
-    TIPOS_VIDEO.includes(video.type) ||
-    EXTENSOES_VIDEO.some((extensao) => nome.endsWith(extensao))
-  );
-}
-
-export default function EntregaForm({ ordemServico, onSalvo }) {
+export default function EntregaForm({ ordemServico, devolucao = false, onSalvo }) {
   const [entreguePor, setEntreguePor] = useState("");
   const [video, setVideo] = useState(null);
   const [salvando, setSalvando] = useState(false);
@@ -36,7 +17,11 @@ export default function EntregaForm({ ordemServico, onSalvo }) {
     const responsavel = entreguePor.trim();
 
     if (!responsavel) {
-      setErro("Informe o funcionário responsável pela entrega.");
+      setErro(
+        devolucao
+          ? "Informe o funcionário responsável pela devolução."
+          : "Informe o funcionário responsável pela entrega.",
+      );
       return;
     }
 
@@ -45,13 +30,10 @@ export default function EntregaForm({ ordemServico, onSalvo }) {
       return;
     }
 
-    if (video && !videoValido(video)) {
-      setErro("Selecione um vídeo nos formatos MP4, WebM ou MOV.");
-      return;
-    }
+    const erroVideo = validarVideo(video);
 
-    if (video && video.size > TAMANHO_MAXIMO) {
-      setErro("O vídeo deve ter no máximo 100 MB.");
+    if (erroVideo) {
+      setErro(erroVideo);
       return;
     }
 
@@ -71,12 +53,23 @@ export default function EntregaForm({ ordemServico, onSalvo }) {
 
   return (
     <form className="formulario-cartao" onSubmit={enviarEntrega} noValidate>
-      <h3>Registrar entrega do veículo</h3>
+      <h3>
+        {devolucao ? "Registrar devolução do veículo" : "Registrar entrega do veículo"}
+      </h3>
+
+      {devolucao && (
+        <p>
+          O cliente reprovou o orçamento. O veículo é devolvido sem execução do
+          serviço.
+        </p>
+      )}
 
       <fieldset disabled={salvando}>
         <div className="campo">
           <label htmlFor={`entregue-por-${ordemServico.id}`}>
-            Funcionário responsável pela entrega *
+            {devolucao
+              ? "Funcionário responsável pela devolução *"
+              : "Funcionário responsável pela entrega *"}
           </label>
 
           <input
@@ -94,24 +87,30 @@ export default function EntregaForm({ ordemServico, onSalvo }) {
 
         <div className="campo">
           <label htmlFor={`video-saida-${ordemServico.id}`}>
-            Vídeo de vistoria de saída (opcional)
+            Vídeo de vistoria de saída — opcional
           </label>
 
           <input
             id={`video-saida-${ordemServico.id}`}
             type="file"
-            accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
+            accept={ACEITAR_VIDEO}
             onChange={(evento) => {
               setVideo(evento.target.files?.[0] || null);
               setErro("");
             }}
           />
 
-          <small>MP4, WebM ou MOV. Tamanho máximo: 100 MB.</small>
+          <small className="ajuda-campo">{AJUDA_VIDEO}</small>
         </div>
 
         <button type="submit" className="botao-sucesso">
-          {salvando ? "Registrando entrega..." : "Confirmar entrega"}
+          {salvando
+            ? devolucao
+              ? "Registrando devolução..."
+              : "Registrando entrega..."
+            : devolucao
+              ? "Confirmar devolução"
+              : "Confirmar entrega"}
         </button>
       </fieldset>
 

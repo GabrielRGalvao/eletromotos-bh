@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { listarClientes } from "../services/clienteService";
 import { listarVeiculos } from "../services/veiculoService";
 import { cadastrarAgendamento } from "../services/agendamentoService";
+import { mensagemErro } from "../services/api";
+import { hojeNaOficina } from "../utils/formatacao";
 
 const valoresIniciais = {
   clienteId: "",
@@ -18,12 +20,6 @@ const obrigatorios = {
   horaAgendamento: "Informe o horário do agendamento",
   relatoCliente: "Informe o problema relatado pelo cliente",
 };
-
-function mensagemErro(erro) {
-  return erro instanceof TypeError
-    ? "Não foi possível conectar ao servidor. Tente novamente."
-    : erro.message;
-}
 
 function Campo({ nome, rotulo, erro, children }) {
   return (
@@ -146,12 +142,18 @@ export default function AgendamentoForm({ onSalvo }) {
   async function salvar(evento) {
     evento.preventDefault();
 
+    if (salvando) return;
+
     const erros = {};
 
     for (const [nome, mensagem] of Object.entries(obrigatorios)) {
       if (!dados[nome].trim()) {
         erros[nome] = mensagem;
       }
+    }
+
+    if (dados.dataAgendamento && dados.dataAgendamento < hojeNaOficina()) {
+      erros.dataAgendamento = "A data do agendamento não pode ser anterior a hoje";
     }
 
     if (
@@ -228,7 +230,8 @@ export default function AgendamentoForm({ onSalvo }) {
           <form onSubmit={salvar} noValidate>
             <fieldset disabled={salvando}>
               <legend className="legenda-formulario">
-                Todos os campos são obrigatórios.
+                Todos os campos são obrigatórios. O mecânico é definido
+                automaticamente pelo rodízio.
               </legend>
 
               <div className="grade-formulario">
@@ -307,7 +310,11 @@ export default function AgendamentoForm({ onSalvo }) {
                   rotulo="Data"
                   erro={errosCampos.dataAgendamento}
                 >
-                  <input type="date" {...propriedades("dataAgendamento")} />
+                  <input
+                    type="date"
+                    min={hojeNaOficina()}
+                    {...propriedades("dataAgendamento")}
+                  />
                 </Campo>
 
                 <Campo

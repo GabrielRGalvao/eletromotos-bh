@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { cadastrarCliente, atualizarCliente } from "../services/clienteService";
+import { mensagemErro } from "../services/api";
 
 const campos = [
   {
@@ -68,6 +69,20 @@ export default function ClienteForm({
       observacoes: dados.get("observacoes").trim() || null,
     };
 
+    const errosLocais = {};
+
+    if (!dadosCliente.nome) errosLocais.nome = "Informe o nome do cliente";
+    if (!dadosCliente.telefone) errosLocais.telefone = "Informe o telefone";
+    if (dadosCliente.cpf && dadosCliente.cpf.length !== 11) {
+      errosLocais.cpf = "O CPF deve ter 11 dígitos";
+    }
+
+    if (Object.keys(errosLocais).length > 0) {
+      setErrosCampos(errosLocais);
+      setErro("Confira os campos destacados.");
+      return;
+    }
+
     onSalvandoChange(true);
     setErro("");
     setErrosCampos({});
@@ -83,11 +98,7 @@ export default function ClienteForm({
 
       onSalvo(clienteSalvo);
     } catch (error) {
-      setErro(
-        error instanceof TypeError
-          ? "Não foi possível conectar. Confira sua conexão e tente novamente."
-          : error.message,
-      );
+      setErro(mensagemErro(error));
       setErrosCampos(error.campos || {});
     } finally {
       onSalvandoChange(false);
@@ -99,7 +110,7 @@ export default function ClienteForm({
       <h2 id="titulo-cadastro">
         {editando ? "Editar cliente" : "Novo cliente"}
       </h2>
-      <p>Nome e telefone são obrigatórios.</p>
+      <p>Campos marcados com * são obrigatórios.</p>
 
       <form onSubmit={enviar} noValidate>
         <fieldset disabled={salvando}>
@@ -110,7 +121,7 @@ export default function ClienteForm({
               <div className="campo" key={campo.nome}>
                 <label htmlFor={`cliente-${campo.nome}`}>
                   {campo.rotulo}
-                  {!campo.obrigatorio && " — opcional"}
+                  {campo.obrigatorio ? " *" : " — opcional"}
                 </label>
 
                 <input
