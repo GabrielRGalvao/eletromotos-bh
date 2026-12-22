@@ -1,3 +1,4 @@
+
 package br.com.eletromotosbh.ordemservico;
 
 import jakarta.persistence.LockModeType;
@@ -13,13 +14,14 @@ public interface OrdemServicoRepository
 
     boolean existsByAgendamentoId(Long agendamentoId);
 
+    boolean existsByVeiculoId(Long veiculoId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
-        select ordem
-        from OrdemServico ordem
-        where ordem.id = :id
-        """)
+            select ordem
+            from OrdemServico ordem
+            where ordem.id = :id
+            """)
     Optional<OrdemServico> buscarParaAtualizacao(
-            @Param("id") Long id
-    );
+            @Param("id") Long id);
 }
