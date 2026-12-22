@@ -20,10 +20,10 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
@@ -106,8 +106,18 @@ public class SecurityConfig {
                                 .sessionManagement(session -> session
                                                 .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                                 .exceptionHandling(exceptions -> exceptions
-                                                .authenticationEntryPoint(
-                                                                new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
+                                                .authenticationEntryPoint((request, response, excecao) ->
+                                                                RespostaErroJson.escrever(
+                                                                                response,
+                                                                                HttpStatus.UNAUTHORIZED.value(),
+                                                                                "Entre no sistema para continuar."))
+                                                .accessDeniedHandler((request, response, excecao) ->
+                                                                RespostaErroJson.escrever(
+                                                                                response,
+                                                                                HttpStatus.FORBIDDEN.value(),
+                                                                                excecao instanceof CsrfException
+                                                                                                ? "Sua sessão de segurança expirou. Recarregue a página e tente novamente."
+                                                                                                : "Você não tem permissão para realizar esta operação.")))
                                 .authorizeHttpRequests(autorizacoes -> autorizacoes
                                                 .requestMatchers(
                                                                 "/api/auth/login",

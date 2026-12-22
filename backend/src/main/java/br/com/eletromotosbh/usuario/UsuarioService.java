@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 
@@ -50,7 +51,7 @@ public class UsuarioService {
         Usuario usuario = new Usuario(
                 request.nome().trim(),
                 email,
-                passwordEncoder.encode(request.senha()),
+                codificarSenha(request.senha()),
                 request.perfil(),
                 mecanico);
 
@@ -113,7 +114,7 @@ public class UsuarioService {
     @Transactional
     public UsuarioResponse alterarSenha(Long id, String senha) {
         Usuario usuario = encontrarUsuario(id);
-        usuario.atualizarSenha(passwordEncoder.encode(senha));
+        usuario.atualizarSenha(codificarSenha(senha));
 
         return converterParaResponse(usuario);
     }
@@ -127,6 +128,12 @@ public class UsuarioService {
         Usuario usuario = encontrarUsuario(id);
 
         if (ativo) {
+            if (usuario.getMecanico() != null && !usuario.getMecanico().isAtivo()) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Não é possível ativar este usuário enquanto o mecânico associado estiver inativo. Ative primeiro o mecânico na aba Mecânicos.");
+            }
+
             usuario.ativar();
         } else {
             if (usuario.getEmail().equalsIgnoreCase(emailAutenticado)) {
@@ -148,6 +155,26 @@ public class UsuarioService {
         }
 
         return converterParaResponse(usuario);
+    }
+
+    /** Usado para atualizar a sessão de quem trocou a própria senha. */
+    @Transactional(readOnly = true)
+    public Usuario buscarEntidade(Long id) {
+        return encontrarUsuario(id);
+    }
+
+    /**
+     * O BCrypt considera apenas os 72 primeiros bytes: uma senha com acentos
+     * pode ter até 72 caracteres e ainda assim ultrapassar esse limite.
+     */
+    private String codificarSenha(String senha) {
+        if (senha.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "A senha é longa demais. Use até 72 caracteres sem acentos ou uma senha mais curta");
+        }
+
+        return passwordEncoder.encode(senha);
     }
 
     private Usuario encontrarUsuario(Long id) {
