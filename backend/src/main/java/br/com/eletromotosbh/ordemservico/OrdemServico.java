@@ -3,6 +3,7 @@ package br.com.eletromotosbh.ordemservico;
 
 import br.com.eletromotosbh.agendamento.Agendamento;
 import br.com.eletromotosbh.mecanico.Mecanico;
+import br.com.eletromotosbh.usuario.Usuario;
 import br.com.eletromotosbh.veiculo.Veiculo;
 import jakarta.persistence.*;
 
@@ -59,6 +60,10 @@ public class OrdemServico {
     @Column(name = "observacao_decisao", columnDefinition = "TEXT")
     private String observacaoDecisao;
 
+    /** Decisão do cliente sobre o orçamento; nulo enquanto não houver decisão. */
+    @Column(name = "orcamento_aprovado")
+    private Boolean orcamentoAprovado;
+
     @Column(name = "execucao_iniciada_em")
     private Instant execucaoIniciadaEm;
 
@@ -105,6 +110,34 @@ public class OrdemServico {
     @Column(name = "recebido_em", nullable = false, updatable = false)
     private Instant recebidoEm;
 
+    // Autoria de cada etapa: usuário autenticado que a registrou. Nulo apenas em
+    // ordens anteriores ao controle de autoria. Os vídeos de entrada e de saída
+    // pertencem ao recebimento e à entrega, respectivamente.
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "recebido_por_usuario_id", updatable = false)
+    private Usuario recebidoPor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "orcamento_registrado_por_usuario_id")
+    private Usuario orcamentoRegistradoPor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "decisao_registrada_por_usuario_id")
+    private Usuario decisaoRegistradaPor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "execucao_iniciada_por_usuario_id")
+    private Usuario execucaoIniciadaPor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "concluido_por_usuario_id")
+    private Usuario concluidoPor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "entrega_registrada_por_usuario_id")
+    private Usuario entregaRegistradaPor;
+
     protected OrdemServico() {
     }
 
@@ -115,7 +148,9 @@ public class OrdemServico {
             String observacoesRecebimento,
             String videoEntradaChave,
             String videoEntradaTipo,
-            Long videoEntradaTamanho) {
+            Long videoEntradaTamanho,
+            Usuario recebidoPor) {
+        this.recebidoPor = exigirResponsavel(recebidoPor);
         this.agendamento = agendamento;
         this.veiculo = agendamento.getVeiculo();
         this.mecanico = agendamento.getMecanico();
@@ -142,33 +177,54 @@ public class OrdemServico {
     public void registrarDiagnostico(
             String diagnostico,
             String descricaoOrcamento,
-            BigDecimal valorOrcamento) {
+            BigDecimal valorOrcamento,
+            Usuario responsavel) {
+        exigirStatus(StatusOrdemServico.EM_DIAGNOSTICO,
+                "Somente ordens em diagnóstico podem receber orçamento");
+
+        this.orcamentoRegistradoPor = exigirResponsavel(responsavel);
         this.diagnostico = diagnostico;
         this.descricaoOrcamento = descricaoOrcamento;
         this.valorOrcamento = valorOrcamento;
         this.orcamentoEnviadoEm = Instant.now();
-        this.decisaoOrcamentoEm = null;
-        this.observacaoDecisao = null;
         this.status = StatusOrdemServico.AGUARDANDO_APROVACAO;
     }
 
+    /**
+     * Registra a decisão do cliente. Reprovado, o veículo segue direto para
+     * devolução, sem passar por execução nem conclusão.
+     */
     public void registrarDecisao(
             boolean aprovado,
-            String observacao) {
+            String observacao,
+            Usuario responsavel) {
+        exigirStatus(StatusOrdemServico.AGUARDANDO_APROVACAO,
+                "Somente ordens aguardando aprovação podem receber uma decisão");
+
+        this.decisaoRegistradaPor = exigirResponsavel(responsavel);
         this.status = aprovado
                 ? StatusOrdemServico.APROVADO
-                : StatusOrdemServico.REPROVADO;
+                : StatusOrdemServico.AGUARDANDO_DEVOLUCAO;
 
+        this.orcamentoAprovado = aprovado;
         this.observacaoDecisao = observacao;
         this.decisaoOrcamentoEm = Instant.now();
     }
 
-    public void iniciarExecucao() {
+    public void iniciarExecucao(Usuario responsavel) {
+        exigirStatus(StatusOrdemServico.APROVADO,
+                "Somente ordens aprovadas podem iniciar a execução");
+
+        this.execucaoIniciadaPor = exigirResponsavel(responsavel);
         this.status = StatusOrdemServico.EM_EXECUCAO;
         this.execucaoIniciadaEm = Instant.now();
     }
 
-    public void concluir(String observacoesConclusao) {
+    public void concluir(String observacoesConclusao, Usuario responsavel) {
+        exigirStatus(StatusOrdemServico.EM_EXECUCAO,
+                "Somente ordens em execução podem ser concluídas");
+
+        this.concluidoPor = exigirResponsavel(responsavel);
         this.status = StatusOrdemServico.CONCLUIDO;
         this.observacoesConclusao = observacoesConclusao;
         this.concluidoEm = Instant.now();
@@ -178,11 +234,12 @@ public class OrdemServico {
             String videoSaidaChave,
             String videoSaidaTipo,
             Long videoSaidaTamanho,
-            String entreguePor) {
+            String entreguePor,
+            Usuario responsavel) {
 
-        if (status != StatusOrdemServico.CONCLUIDO) {
+        if (!podeSerEntregue()) {
             throw new IllegalStateException(
-                    "Somente ordens concluídas podem ser entregues");
+                    "Somente ordens concluídas ou aguardando devolução podem ser entregues");
         }
 
         if (entreguePor == null || entreguePor.isBlank()) {
@@ -204,13 +261,63 @@ public class OrdemServico {
             this.videoSaidaEm = Instant.now();
         }
 
+        this.entregaRegistradaPor = exigirResponsavel(responsavel);
         this.entreguePor = entreguePor.trim();
         this.entregueEm = Instant.now();
         this.status = StatusOrdemServico.ENTREGUE;
     }
 
+    /** Concluída (orçamento aprovado) ou aguardando devolução (orçamento reprovado). */
+    public boolean podeSerEntregue() {
+        return status == StatusOrdemServico.CONCLUIDO
+                || status == StatusOrdemServico.AGUARDANDO_DEVOLUCAO;
+    }
+
+    private static Usuario exigirResponsavel(Usuario responsavel) {
+        if (responsavel == null) {
+            throw new IllegalArgumentException(
+                    "Toda etapa da ordem de serviço exige o usuário responsável");
+        }
+
+        return responsavel;
+    }
+
+    private void exigirStatus(StatusOrdemServico esperado, String mensagem) {
+        if (status != esperado) {
+            throw new IllegalStateException(mensagem);
+        }
+    }
+
     public Long getId() {
         return id;
+    }
+
+    public Usuario getRecebidoPor() {
+        return recebidoPor;
+    }
+
+    public Usuario getOrcamentoRegistradoPor() {
+        return orcamentoRegistradoPor;
+    }
+
+    public Usuario getDecisaoRegistradaPor() {
+        return decisaoRegistradaPor;
+    }
+
+    public Usuario getExecucaoIniciadaPor() {
+        return execucaoIniciadaPor;
+    }
+
+    public Usuario getConcluidoPor() {
+        return concluidoPor;
+    }
+
+    public Usuario getEntregaRegistradaPor() {
+        return entregaRegistradaPor;
+    }
+
+    public Boolean getOrcamentoAprovado() {
+        return orcamentoAprovado;
     }
 
     public Agendamento getAgendamento() {

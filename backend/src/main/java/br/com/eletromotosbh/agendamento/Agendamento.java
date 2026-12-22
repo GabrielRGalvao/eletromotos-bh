@@ -1,6 +1,7 @@
 package br.com.eletromotosbh.agendamento;
 
 import br.com.eletromotosbh.mecanico.Mecanico;
+import br.com.eletromotosbh.usuario.Usuario;
 import br.com.eletromotosbh.veiculo.Veiculo;
 import jakarta.persistence.*;
 
@@ -40,6 +41,16 @@ public class Agendamento {
     @Column(name = "data_cadastro", nullable = false, updatable = false)
     private Instant dataCadastro;
 
+    @Column(name = "cancelado_em")
+    private Instant canceladoEm;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "cancelado_por_usuario_id")
+    private Usuario canceladoPor;
+
+    @Column(name = "motivo_cancelamento", columnDefinition = "TEXT")
+    private String motivoCancelamento;
+
     protected Agendamento() {
     }
 
@@ -65,6 +76,35 @@ public class Agendamento {
 
     public void marcarComoRecebido() {
         this.status = StatusAgendamento.RECEBIDO;
+    }
+
+    public void cancelar(Usuario responsavel, String motivo) {
+        if (status != StatusAgendamento.AGENDADO) {
+            throw new IllegalStateException(
+                    "Somente agendamentos na situação AGENDADO podem ser cancelados");
+        }
+
+        if (responsavel == null || motivo == null || motivo.isBlank()) {
+            throw new IllegalArgumentException(
+                    "O cancelamento exige o responsável e o motivo");
+        }
+
+        this.status = StatusAgendamento.CANCELADO;
+        this.canceladoEm = Instant.now();
+        this.canceladoPor = responsavel;
+        this.motivoCancelamento = motivo.trim();
+    }
+
+    public Instant getCanceladoEm() {
+        return canceladoEm;
+    }
+
+    public Usuario getCanceladoPor() {
+        return canceladoPor;
+    }
+
+    public String getMotivoCancelamento() {
+        return motivoCancelamento;
     }
 
     public Long getId() {

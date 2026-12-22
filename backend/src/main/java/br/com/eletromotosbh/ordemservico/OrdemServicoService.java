@@ -9,6 +9,8 @@ import br.com.eletromotosbh.ordemservico.dto.DiagnosticoOrcamentoRequest;
 import br.com.eletromotosbh.ordemservico.dto.OrdemServicoResponse;
 import br.com.eletromotosbh.ordemservico.dto.RecebimentoRequest;
 import br.com.eletromotosbh.ordemservico.dto.ConclusaoServicoRequest;
+import br.com.eletromotosbh.usuario.Usuario;
+import br.com.eletromotosbh.usuario.UsuarioRepository;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -27,21 +29,27 @@ public class OrdemServicoService {
     private final OrdemServicoRepository ordemServicoRepository;
     private final AgendamentoRepository agendamentoRepository;
     private final VideoVistoriaStorage videoStorage;
+    private final UsuarioRepository usuarioRepository;
 
     public OrdemServicoService(
             OrdemServicoRepository ordemServicoRepository,
             AgendamentoRepository agendamentoRepository,
-            VideoVistoriaStorage videoStorage) {
+            VideoVistoriaStorage videoStorage,
+            UsuarioRepository usuarioRepository) {
         this.ordemServicoRepository = ordemServicoRepository;
         this.agendamentoRepository = agendamentoRepository;
         this.videoStorage = videoStorage;
+        this.usuarioRepository = usuarioRepository;
     }
 
     @Transactional
     public OrdemServicoResponse receber(
             Long agendamentoId,
             RecebimentoRequest request,
-            MultipartFile video) {
+            MultipartFile video,
+            Long usuarioId) {
+        Usuario responsavel = buscarResponsavel(usuarioId);
+
         Agendamento agendamento = agendamentoRepository
                 .buscarParaRecebimento(agendamentoId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -75,7 +83,8 @@ public class OrdemServicoService {
                 normalizarOpcional(request.observacoesRecebimento()),
                 videoSalvo != null ? videoSalvo.chave() : null,
                 videoSalvo != null ? videoSalvo.tipo() : null,
-                videoSalvo != null ? videoSalvo.tamanho() : null);
+                videoSalvo != null ? videoSalvo.tamanho() : null,
+                responsavel);
 
         agendamento.marcarComoRecebido();
 
@@ -87,7 +96,8 @@ public class OrdemServicoService {
     @Transactional
     public OrdemServicoResponse registrarDiagnostico(
             Long id,
-            DiagnosticoOrcamentoRequest request) {
+            DiagnosticoOrcamentoRequest request,
+            Long usuarioId) {
         OrdemServico ordem = buscarParaAtualizacao(id);
 
         if (ordem.getStatus() != StatusOrdemServico.EM_DIAGNOSTICO) {
@@ -99,7 +109,8 @@ public class OrdemServicoService {
         ordem.registrarDiagnostico(
                 request.diagnostico().trim(),
                 request.descricaoOrcamento().trim(),
-                request.valorOrcamento());
+                request.valorOrcamento(),
+                buscarResponsavel(usuarioId));
 
         OrdemServico salva = ordemServicoRepository.saveAndFlush(ordem);
 
@@ -109,7 +120,8 @@ public class OrdemServicoService {
     @Transactional
     public OrdemServicoResponse registrarDecisaoOrcamento(
             Long id,
-            DecisaoOrcamentoRequest request) {
+            DecisaoOrcamentoRequest request,
+            Long usuarioId) {
         OrdemServico ordem = buscarParaAtualizacao(id);
 
         if (ordem.getStatus() != StatusOrdemServico.AGUARDANDO_APROVACAO) {
@@ -120,7 +132,8 @@ public class OrdemServicoService {
 
         ordem.registrarDecisao(
                 request.aprovado(),
-                normalizarOpcional(request.observacao()));
+                normalizarOpcional(request.observacao()),
+                buscarResponsavel(usuarioId));
 
         OrdemServico salva = ordemServicoRepository.saveAndFlush(ordem);
 
@@ -128,7 +141,7 @@ public class OrdemServicoService {
     }
 
     @Transactional
-    public OrdemServicoResponse iniciarExecucao(Long id) {
+    public OrdemServicoResponse iniciarExecucao(Long id, Long usuarioId) {
         OrdemServico ordem = buscarParaAtualizacao(id);
 
         if (ordem.getStatus() != StatusOrdemServico.APROVADO) {
@@ -137,7 +150,7 @@ public class OrdemServicoService {
                     "Somente ordens aprovadas podem iniciar a execução");
         }
 
-        ordem.iniciarExecucao();
+        ordem.iniciarExecucao(buscarResponsavel(usuarioId));
 
         OrdemServico salva = ordemServicoRepository.saveAndFlush(ordem);
 
@@ -147,7 +160,8 @@ public class OrdemServicoService {
     @Transactional
     public OrdemServicoResponse concluir(
             Long id,
-            ConclusaoServicoRequest request) {
+            ConclusaoServicoRequest request,
+            Long usuarioId) {
         OrdemServico ordem = buscarParaAtualizacao(id);
 
         if (ordem.getStatus() != StatusOrdemServico.EM_EXECUCAO) {
@@ -157,7 +171,8 @@ public class OrdemServicoService {
         }
 
         ordem.concluir(
-                normalizarOpcional(request.observacoesConclusao()));
+                normalizarOpcional(request.observacoesConclusao()),
+                buscarResponsavel(usuarioId));
 
         OrdemServico salva = ordemServicoRepository.saveAndFlush(ordem);
 
@@ -168,13 +183,14 @@ public class OrdemServicoService {
     public OrdemServicoResponse registrarEntrega(
             Long id,
             String entreguePor,
-            MultipartFile video) {
+            MultipartFile video,
+            Long usuarioId) {
         OrdemServico ordem = buscarParaAtualizacao(id);
 
-        if (ordem.getStatus() != StatusOrdemServico.CONCLUIDO) {
+        if (!ordem.podeSerEntregue()) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Somente ordens concluídas podem ser entregues");
+                    "Somente ordens concluídas ou aguardando devolução podem ser entregues");
         }
 
         String responsavel = normalizarOpcional(entreguePor);
@@ -197,7 +213,8 @@ public class OrdemServicoService {
                 videoSalvo != null ? videoSalvo.chave() : null,
                 videoSalvo != null ? videoSalvo.tipo() : null,
                 videoSalvo != null ? videoSalvo.tamanho() : null,
-                responsavel);
+                responsavel,
+                buscarResponsavel(usuarioId));
 
         OrdemServico salva = ordemServicoRepository.saveAndFlush(ordem);
 
@@ -279,6 +296,18 @@ public class OrdemServicoService {
         return videoSalvo;
     }
 
+    /** Usuário da sessão que registra a etapa; o filtro de sessão já garante que está ativo. */
+    private Usuario buscarResponsavel(Long usuarioId) {
+        return usuarioRepository.findById(usuarioId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Entre no sistema para continuar."));
+    }
+
+    private static String nome(Usuario usuario) {
+        return usuario == null ? null : usuario.getNome();
+    }
+
     private OrdemServico buscarParaAtualizacao(Long id) {
         return ordemServicoRepository.buscarParaAtualizacao(id)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -349,6 +378,14 @@ public class OrdemServicoService {
                 ordem.getVideoSaidaTamanho(),
                 ordem.getVideoSaidaEm(),
                 ordem.getEntregueEm(),
-                ordem.getEntreguePor());
+                ordem.getEntreguePor(),
+                ordem.getOrcamentoAprovado(),
+                new OrdemServicoResponse.Autoria(
+                        nome(ordem.getRecebidoPor()),
+                        nome(ordem.getOrcamentoRegistradoPor()),
+                        nome(ordem.getDecisaoRegistradaPor()),
+                        nome(ordem.getExecucaoIniciadaPor()),
+                        nome(ordem.getConcluidoPor()),
+                        nome(ordem.getEntregaRegistradaPor())));
     }
 }

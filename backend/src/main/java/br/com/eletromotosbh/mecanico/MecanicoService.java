@@ -1,8 +1,13 @@
+
 package br.com.eletromotosbh.mecanico;
 
+import br.com.eletromotosbh.agendamento.AgendamentoRepository;
 import br.com.eletromotosbh.agendamento.ControleRodizioAgendamentoRepository;
+import br.com.eletromotosbh.agendamento.StatusAgendamento;
 import br.com.eletromotosbh.mecanico.dto.MecanicoRequest;
 import br.com.eletromotosbh.mecanico.dto.MecanicoResponse;
+import br.com.eletromotosbh.usuario.Usuario;
+import br.com.eletromotosbh.usuario.UsuarioRepository;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -15,13 +20,19 @@ import java.util.List;
 public class MecanicoService {
 
     private final MecanicoRepository mecanicoRepository;
+    private final UsuarioRepository usuarioRepository;
     private final ControleRodizioAgendamentoRepository controleRodizioRepository;
+    private final AgendamentoRepository agendamentoRepository;
 
     public MecanicoService(
             MecanicoRepository mecanicoRepository,
-            ControleRodizioAgendamentoRepository controleRodizioRepository) {
+            UsuarioRepository usuarioRepository,
+            ControleRodizioAgendamentoRepository controleRodizioRepository,
+            AgendamentoRepository agendamentoRepository) {
         this.mecanicoRepository = mecanicoRepository;
+        this.usuarioRepository = usuarioRepository;
         this.controleRodizioRepository = controleRodizioRepository;
+        this.agendamentoRepository = agendamentoRepository;
     }
 
     @Transactional
@@ -67,6 +78,11 @@ public class MecanicoService {
         return converterParaResponse(mecanico);
     }
 
+    /**
+     * O bloqueio do controle de rodízio serializa esta operação com o cadastro de
+     * agendamentos: nenhum agendamento novo é atribuído ao mecânico entre a
+     * contagem dos pendentes e a inativação.
+     */
     @Transactional
     public MecanicoResponse alterarStatus(Long id, boolean ativo) {
         bloquearControleRodizio();
@@ -76,6 +92,27 @@ public class MecanicoService {
         if (ativo) {
             mecanico.ativar();
         } else {
+            Usuario usuario = usuarioRepository.findByMecanicoId(id)
+                    .orElse(null);
+
+            if (usuario != null && usuario.isAtivo()) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Não é possível inativar este mecânico enquanto existir um usuário ativo associado. Inative primeiro o usuário na aba Usuários.");
+            }
+
+            long pendentes = agendamentoRepository.countByMecanicoIdAndStatus(
+                    id, StatusAgendamento.AGENDADO);
+
+            if (pendentes > 0) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        pendentes == 1
+                                ? "Não é possível inativar este mecânico: existe 1 agendamento pendente atribuído a ele. Receba ou cancele esse agendamento antes de inativar."
+                                : "Não é possível inativar este mecânico: existem " + pendentes
+                                        + " agendamentos pendentes atribuídos a ele. Receba ou cancele esses agendamentos antes de inativar.");
+            }
+
             mecanico.inativar();
         }
 

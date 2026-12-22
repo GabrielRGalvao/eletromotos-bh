@@ -51,4 +51,6 @@ public interface AgendamentoRepository
                         @Param("id") Long id);
 
         boolean existsByVeiculoId(Long veiculoId);
+
+        long countByMecanicoIdAndStatus(Long mecanicoId, StatusAgendamento status);
 }

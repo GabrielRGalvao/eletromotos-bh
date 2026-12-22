@@ -40,7 +40,23 @@ public record OrdemServicoResponse(
                 Long videoSaidaTamanho,
                 Instant videoSaidaEm,
                 Instant entregueEm,
-                String entreguePor) {
+                String entreguePor,
+                Boolean orcamentoAprovado,
+                Autoria autoria) {
+
+        /**
+         * Nome do usuário que registrou cada etapa; nulo quando a etapa ainda não
+         * ocorreu ou é anterior ao controle de autoria. O vídeo de entrada é
+         * enviado no recebimento e o de saída na entrega.
+         */
+        public record Autoria(
+                        String recebimento,
+                        String orcamento,
+                        String decisao,
+                        String inicioExecucao,
+                        String conclusao,
+                        String entrega) {
+        }
 
         public OrdemServicoResponse(
                         Long id,
@@ -99,6 +115,8 @@ public record OrdemServicoResponse(
                                 videoUrl,
                                 videoTamanho,
                                 videoUrl,
+                                null,
+                                null,
                                 null,
                                 null,
                                 null,

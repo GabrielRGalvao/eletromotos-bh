@@ -6,6 +6,8 @@ import br.com.eletromotosbh.ordemservico.dto.DecisaoOrcamentoRequest;
 import br.com.eletromotosbh.ordemservico.dto.DiagnosticoOrcamentoRequest;
 import br.com.eletromotosbh.ordemservico.dto.OrdemServicoResponse;
 import br.com.eletromotosbh.ordemservico.dto.RecebimentoRequest;
+import br.com.eletromotosbh.auth.SessaoUsuario;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
@@ -33,51 +35,63 @@ public class OrdemServicoController {
     public OrdemServicoResponse receber(
             @PathVariable("agendamentoId") Long agendamentoId,
             @Valid @RequestPart("dados") RecebimentoRequest request,
-            @RequestPart(value = "video", required = false) MultipartFile video) {
+            @RequestPart(value = "video", required = false) MultipartFile video,
+            HttpServletRequest httpRequest) {
         return ordemServicoService.receber(
                 agendamentoId,
                 request,
-                video);
+                video,
+                SessaoUsuario.exigirUsuarioId(httpRequest));
     }
 
     @PatchMapping(value = "/{id}/diagnostico", consumes = MediaType.APPLICATION_JSON_VALUE)
     public OrdemServicoResponse registrarDiagnostico(
             @PathVariable("id") Long id,
-            @Valid @RequestBody DiagnosticoOrcamentoRequest request) {
-        return ordemServicoService.registrarDiagnostico(id, request);
+            @Valid @RequestBody DiagnosticoOrcamentoRequest request,
+            HttpServletRequest httpRequest) {
+        return ordemServicoService.registrarDiagnostico(
+                id, request, SessaoUsuario.exigirUsuarioId(httpRequest));
     }
 
     @PatchMapping(value = "/{id}/decisao-orcamento", consumes = MediaType.APPLICATION_JSON_VALUE)
     public OrdemServicoResponse registrarDecisaoOrcamento(
             @PathVariable("id") Long id,
-            @Valid @RequestBody DecisaoOrcamentoRequest request) {
+            @Valid @RequestBody DecisaoOrcamentoRequest request,
+            HttpServletRequest httpRequest) {
         return ordemServicoService.registrarDecisaoOrcamento(
                 id,
-                request);
+                request,
+                SessaoUsuario.exigirUsuarioId(httpRequest));
     }
 
     @PatchMapping("/{id}/iniciar-execucao")
     public OrdemServicoResponse iniciarExecucao(
-            @PathVariable("id") Long id) {
-        return ordemServicoService.iniciarExecucao(id);
+            @PathVariable("id") Long id,
+            HttpServletRequest httpRequest) {
+        return ordemServicoService.iniciarExecucao(
+                id, SessaoUsuario.exigirUsuarioId(httpRequest));
     }
 
     @PatchMapping(value = "/{id}/concluir", consumes = MediaType.APPLICATION_JSON_VALUE)
     public OrdemServicoResponse concluir(
             @PathVariable("id") Long id,
-            @Valid @RequestBody ConclusaoServicoRequest request) {
-        return ordemServicoService.concluir(id, request);
+            @Valid @RequestBody ConclusaoServicoRequest request,
+            HttpServletRequest httpRequest) {
+        return ordemServicoService.concluir(
+                id, request, SessaoUsuario.exigirUsuarioId(httpRequest));
     }
 
     @PostMapping(value = "/{id}/entrega", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public OrdemServicoResponse registrarEntrega(
             @PathVariable("id") Long id,
             @RequestParam("entreguePor") String entreguePor,
-            @RequestPart(value = "video", required = false) MultipartFile video) {
+            @RequestPart(value = "video", required = false) MultipartFile video,
+            HttpServletRequest httpRequest) {
         return ordemServicoService.registrarEntrega(
                 id,
                 entreguePor,
-                video);
+                video,
+                SessaoUsuario.exigirUsuarioId(httpRequest));
     }
 
     @GetMapping

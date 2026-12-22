@@ -23,6 +23,9 @@ public record AgendamentoResponse(
     LocalTime horaAgendamento,
     String relatoCliente,
     StatusAgendamento status,
-    Instant dataCadastro
+    Instant dataCadastro,
+    Instant canceladoEm,
+    String canceladoPorNome,
+    String motivoCancelamento
 ) {
 }
