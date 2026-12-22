@@ -6,33 +6,78 @@ import ExecucaoConclusaoForm from "../components/ExecucaoConclusaoForm";
 import EntregaForm from "../components/EntregaForm";
 import { listarAgendamentos } from "../services/agendamentoService";
 import { listarOrdensServico } from "../services/ordemServicoService";
+import { mensagemErro } from "../services/api";
+import { formatarDataHora } from "../utils/formatacao";
 
 const situacoes = {
   EM_DIAGNOSTICO: "Em diagnóstico",
   AGUARDANDO_APROVACAO: "Aguardando aprovação",
   APROVADO: "Aprovado",
-  REPROVADO: "Reprovado",
+  AGUARDANDO_DEVOLUCAO: "Aguardando devolução",
   EM_EXECUCAO: "Em execução",
   CONCLUIDO: "Concluído",
   ENTREGUE: "Entregue",
 };
 
+// Filtro padrão mostra o que ainda exige ação da oficina.
+const filtros = [
+  { valor: "EM_ANDAMENTO", texto: "Em andamento (não entregues)" },
+  { valor: "TODAS", texto: "Todas" },
+  ...Object.entries(situacoes).map(([valor, texto]) => ({ valor, texto })),
+];
+
+function normalizarTexto(valor) {
+  return String(valor ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function correspondeFiltro(ordem, filtro) {
+  if (filtro === "TODAS") return true;
+  if (filtro === "EM_ANDAMENTO") return ordem.status !== "ENTREGUE";
+  return ordem.status === filtro;
+}
+
+function correspondeBusca(ordem, termo) {
+  if (!termo) return true;
+
+  const numero = termo.replace(/^#?0*/, "");
+
+  return (
+    normalizarTexto(ordem.clienteNome).includes(termo) ||
+    normalizarTexto(`${ordem.veiculoMarca} ${ordem.veiculoModelo}`).includes(
+      termo,
+    ) ||
+    (numero !== "" && String(ordem.id) === numero)
+  );
+}
+
 const classesSituacao = {
   EM_DIAGNOSTICO: "situacao-em-diagnostico",
   AGUARDANDO_APROVACAO: "situacao-aguardando-aprovacao",
   APROVADO: "situacao-aprovado",
-  REPROVADO: "situacao-reprovado",
+  AGUARDANDO_DEVOLUCAO: "situacao-aguardando-devolucao",
   EM_EXECUCAO: "situacao-em-execucao",
   CONCLUIDO: "situacao-concluido",
   ENTREGUE: "situacao-entregue",
 };
 
-function formatarDataHora(dataHora) {
-  return new Intl.DateTimeFormat("pt-BR", {
-    dateStyle: "short",
-    timeStyle: "short",
-    timeZone: "America/Sao_Paulo",
-  }).format(new Date(dataHora));
+// Data/hora da etapa e o usuário que a registrou. Ordens anteriores ao controle
+// de autoria não têm autor, e isso é mostrado em vez de um nome inventado.
+function formatarRegistro(dataHora, autor) {
+  const quando = formatarDataHora(dataHora);
+
+  return autor
+    ? `${quando} — por ${autor}`
+    : `${quando} — autor não registrado`;
+}
+
+function formatarVideo(tamanho, autor) {
+  const descricao = formatarTamanho(tamanho);
+
+  return autor ? `${descricao} — enviado por ${autor}` : descricao;
 }
 
 function formatarTamanho(tamanho) {
@@ -56,18 +101,15 @@ function formatarNumeroOrdem(id) {
   return String(id).padStart(4, "0");
 }
 
-function mensagemErro(erro) {
-  return erro instanceof TypeError
-    ? "Não foi possível conectar ao servidor. Tente novamente."
-    : erro.message;
-}
-
 export default function OrdensServicoPage() {
   const [agendamentos, setAgendamentos] = useState([]);
   const [ordensServico, setOrdensServico] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
   const [atualizacao, setAtualizacao] = useState(0);
+  const [filtro, setFiltro] = useState("EM_ANDAMENTO");
+  const [busca, setBusca] = useState("");
+  const [avisoLista, setAvisoLista] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -107,6 +149,15 @@ export default function OrdensServicoPage() {
   }
 
   function atualizarOrdem(ordemAtualizada) {
+    // A OS pode sair do filtro atual (ex.: entregue): avisa em vez de sumir.
+    setAvisoLista(
+      correspondeFiltro(ordemAtualizada, filtro)
+        ? ""
+        : `OS #${formatarNumeroOrdem(ordemAtualizada.id)} agora está como "${
+            situacoes[ordemAtualizada.status] || ordemAtualizada.status
+          }". Selecione a situação "Todas" para consultá-la.`,
+    );
+
     setOrdensServico((atuais) =>
       atuais.map((ordem) =>
         ordem.id === ordemAtualizada.id ? ordemAtualizada : ordem,
@@ -126,12 +177,18 @@ export default function OrdensServicoPage() {
     );
   }
 
+  const termoBusca = normalizarTexto(busca);
+  const ordensFiltradas = ordensServico.filter(
+    (ordem) =>
+      correspondeFiltro(ordem, filtro) && correspondeBusca(ordem, termoBusca),
+  );
+
   const agendamentosPendentes = agendamentos.filter(
     (agendamento) => agendamento.status === "AGENDADO",
   );
 
   return (
-    <main className="pagina">
+    <div className="pagina">
       <header className="cabecalho-pagina">
         <p className="etiqueta">OFICINA</p>
         <h1>Ordens de serviço</h1>
@@ -163,7 +220,7 @@ export default function OrdensServicoPage() {
 
           <section aria-labelledby="titulo-lista-os">
             <div className="cabecalho-lista">
-              <h2 id="titulo-lista-os">Ordens abertas</h2>
+              <h2 id="titulo-lista-os">Ordens de serviço</h2>
 
               <button
                 type="button"
@@ -174,15 +231,57 @@ export default function OrdensServicoPage() {
               </button>
             </div>
 
-            <p className="resumo">
-              {ordensServico.length} ordem(ns) de serviço aberta(s)
+            <div className="grade-formulario filtros-os">
+              <div className="campo">
+                <label htmlFor="filtro-situacao-os">Situação</label>
+                <select
+                  id="filtro-situacao-os"
+                  value={filtro}
+                  onChange={(evento) => {
+                    setFiltro(evento.target.value);
+                    setAvisoLista("");
+                  }}
+                >
+                  {filtros.map((item) => (
+                    <option key={item.valor} value={item.valor}>
+                      {item.texto}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="campo">
+                <label htmlFor="busca-os">Cliente, veículo ou número da OS</label>
+                <input
+                  id="busca-os"
+                  type="search"
+                  value={busca}
+                  onChange={(evento) => setBusca(evento.target.value)}
+                  placeholder="Ex.: Maria, Scooter ou 0014"
+                />
+              </div>
+            </div>
+
+            {avisoLista && (
+              <p className="mensagem-sucesso" role="status">
+                {avisoLista}
+              </p>
+            )}
+
+            <p className="resumo" role="status">
+              {ordensFiltradas.length} de {ordensServico.length} ordem(ns) de
+              serviço
             </p>
 
             {ordensServico.length === 0 ? (
-              <p className="aviso">Nenhuma ordem de serviço aberta.</p>
+              <p className="aviso">Nenhuma ordem de serviço registrada.</p>
+            ) : ordensFiltradas.length === 0 ? (
+              <p className="aviso">
+                Nenhuma ordem de serviço encontrada com esses filtros.
+              </p>
             ) : (
               <ul className="lista-clientes lista-ordens">
-                {ordensServico.map((ordemServico) => {
+                {ordensFiltradas.map((ordemServico) => {
                   const videoEntradaUrl =
                     ordemServico.videoEntradaUrl || ordemServico.videoUrl;
 
@@ -219,7 +318,12 @@ export default function OrdensServicoPage() {
 
                       <dl className="detalhes-os">
                         <dt>Entrada na oficina</dt>
-                        <dd>{formatarDataHora(ordemServico.recebidoEm)}</dd>
+                        <dd>
+                          {formatarRegistro(
+                            ordemServico.recebidoEm,
+                            ordemServico.autoria?.recebimento,
+                          )}
+                        </dd>
 
                         <dt>Veículo atendido</dt>
                         <dd>
@@ -270,10 +374,11 @@ export default function OrdensServicoPage() {
                               {formatarMoeda(ordemServico.valorOrcamento)}
                             </dd>
 
-                            <dt>Orçamento enviado em</dt>
+                            <dt>Orçamento registrado em</dt>
                             <dd>
-                              {formatarDataHora(
+                              {formatarRegistro(
                                 ordemServico.orcamentoEnviadoEm,
+                                ordemServico.autoria?.orcamento,
                               )}
                             </dd>
                           </>
@@ -281,10 +386,22 @@ export default function OrdensServicoPage() {
 
                         {ordemServico.decisaoOrcamentoEm && (
                           <>
+                            {ordemServico.orcamentoAprovado != null && (
+                              <>
+                                <dt>Decisão do cliente</dt>
+                                <dd>
+                                  {ordemServico.orcamentoAprovado
+                                    ? "Orçamento aprovado"
+                                    : "Orçamento reprovado — veículo devolvido sem execução do serviço"}
+                                </dd>
+                              </>
+                            )}
+
                             <dt>Decisão registrada em</dt>
                             <dd>
-                              {formatarDataHora(
+                              {formatarRegistro(
                                 ordemServico.decisaoOrcamentoEm,
+                                ordemServico.autoria?.decisao,
                               )}
                             </dd>
 
@@ -303,8 +420,9 @@ export default function OrdensServicoPage() {
                           <>
                             <dt>Serviço iniciado em</dt>
                             <dd>
-                              {formatarDataHora(
+                              {formatarRegistro(
                                 ordemServico.execucaoIniciadaEm,
+                                ordemServico.autoria?.inicioExecucao,
                               )}
                             </dd>
                           </>
@@ -314,7 +432,10 @@ export default function OrdensServicoPage() {
                           <>
                             <dt>Serviço concluído em</dt>
                             <dd>
-                              {formatarDataHora(ordemServico.concluidoEm)}
+                              {formatarRegistro(
+                                ordemServico.concluidoEm,
+                                ordemServico.autoria?.conclusao,
+                              )}
                             </dd>
 
                             {ordemServico.observacoesConclusao && (
@@ -331,23 +452,40 @@ export default function OrdensServicoPage() {
                         <dt>Vídeo de vistoria de entrada</dt>
                         <dd>
                           {videoEntradaUrl
-                            ? formatarTamanho(videoEntradaTamanho)
+                            ? formatarVideo(
+                                videoEntradaTamanho,
+                                ordemServico.autoria?.recebimento,
+                              )
                             : "Nenhum vídeo anexado"}
                         </dd>
 
                         {ordemServico.status === "ENTREGUE" && (
                           <>
-                            <dt>Responsável pela entrega</dt>
+                            <dt>
+                              {ordemServico.orcamentoAprovado === false
+                                ? "Responsável pela devolução"
+                                : "Responsável pela entrega"}
+                            </dt>
                             <dd>{ordemServico.entreguePor}</dd>
 
-                            <dt>Veículo entregue em</dt>
-                            <dd>{formatarDataHora(ordemServico.entregueEm)}</dd>
+                            <dt>
+                              {ordemServico.orcamentoAprovado === false
+                                ? "Veículo devolvido em"
+                                : "Veículo entregue em"}
+                            </dt>
+                            <dd>
+                              {formatarRegistro(
+                                ordemServico.entregueEm,
+                                ordemServico.autoria?.entrega,
+                              )}
+                            </dd>
 
                             <dt>Vídeo de vistoria de saída</dt>
                             <dd>
                               {videoSaidaUrl
-                                ? formatarTamanho(
+                                ? formatarVideo(
                                     ordemServico.videoSaidaTamanho,
+                                    ordemServico.autoria?.entrega,
                                   )
                                 : "Nenhum vídeo anexado"}
                             </dd>
@@ -399,9 +537,13 @@ export default function OrdensServicoPage() {
                         />
                       )}
 
-                      {ordemServico.status === "CONCLUIDO" && (
+                      {(ordemServico.status === "CONCLUIDO" ||
+                        ordemServico.status === "AGUARDANDO_DEVOLUCAO") && (
                         <EntregaForm
                           ordemServico={ordemServico}
+                          devolucao={
+                            ordemServico.status === "AGUARDANDO_DEVOLUCAO"
+                          }
                           onSalvo={atualizarOrdem}
                         />
                       )}
@@ -413,6 +555,6 @@ export default function OrdensServicoPage() {
           </section>
         </>
       )}
-    </main>
+    </div>
   );
 }

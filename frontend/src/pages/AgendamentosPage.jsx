@@ -1,16 +1,15 @@
 import { useEffect, useState } from "react";
 import AgendamentoForm from "../components/AgendamentoForm";
+import CancelamentoAgendamentoForm from "../components/CancelamentoAgendamentoForm";
 import { listarAgendamentos } from "../services/agendamentoService";
+import { mensagemErro } from "../services/api";
+import { formatarData, formatarDataHora } from "../utils/formatacao";
 
 const situacoes = {
   AGENDADO: "Agendado",
   RECEBIDO: "Recebido",
   CANCELADO: "Cancelado",
 };
-
-function formatarData(data) {
-  return data.split("-").reverse().join("/");
-}
 
 export default function AgendamentosPage() {
   const [dataFiltro, setDataFiltro] = useState("");
@@ -40,11 +39,7 @@ export default function AgendamentosPage() {
         }
       } catch (error) {
         if (!controller.signal.aborted) {
-          setErro(
-            error instanceof TypeError
-              ? "Não foi possível conectar ao servidor. Tente novamente."
-              : error.message,
-          );
+          setErro(mensagemErro(error));
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -63,6 +58,12 @@ export default function AgendamentosPage() {
     setAtualizacao((atual) => atual + 1);
   }
 
+  function aoCancelar(cancelado) {
+    setAgendamentos((lista) =>
+      lista.map((item) => (item.id === cancelado.id ? cancelado : item)),
+    );
+  }
+
   function aoCadastrar(salvo) {
     setDataFiltro(salvo.dataAgendamento);
     setBusca("");
@@ -71,7 +72,7 @@ export default function AgendamentosPage() {
   }
 
   return (
-    <main className="pagina">
+    <div className="pagina">
       <header className="cabecalho-pagina">
         <p className="etiqueta">ATENDIMENTO</p>
         <h1>Agendamentos</h1>
@@ -198,13 +199,37 @@ export default function AgendamentosPage() {
                     <dd className="observacoes-cliente">
                       {item.relatoCliente}
                     </dd>
+
+                    {item.status === "CANCELADO" && item.canceladoEm && (
+                      <>
+                        <dt>Cancelado em</dt>
+                        <dd>
+                          {formatarDataHora(item.canceladoEm)}
+                          {item.canceladoPorNome
+                            ? ` por ${item.canceladoPorNome}`
+                            : ""}
+                        </dd>
+
+                        <dt>Motivo do cancelamento</dt>
+                        <dd className="observacoes-cliente">
+                          {item.motivoCancelamento}
+                        </dd>
+                      </>
+                    )}
                   </dl>
+
+                  {item.status === "AGENDADO" && (
+                    <CancelamentoAgendamentoForm
+                      agendamento={item}
+                      onCancelado={aoCancelar}
+                    />
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </>
       )}
-    </main>
+    </div>
   );
 }

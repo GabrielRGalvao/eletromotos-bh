@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  alterarSenhaUsuario,
   alterarStatusUsuario,
   atualizarUsuario,
   cadastrarUsuario,
-  listarMecanicosParaUsuarios,
   listarUsuarios,
 } from "../services/usuarioService";
+import { listarMecanicosAtivos } from "../services/mecanicoService";
+import { mensagemErro } from "../services/api";
+import AlteracaoSenhaForm from "../components/AlteracaoSenhaForm";
+import useConfirmacao from "../hooks/useConfirmacao";
+import { formatarDataHora } from "../utils/formatacao";
+import { AJUDA_SENHA, SENHA_MAXIMO, validarSenha } from "../utils/senha";
 
 const perfis = [
   { valor: "ADMINISTRADOR", texto: "Administrador" },
@@ -14,26 +18,19 @@ const perfis = [
   { valor: "MECANICO", texto: "Mecânico" },
 ];
 
-function mensagemErro(erro) {
-  return erro instanceof TypeError
-    ? "Não foi possível conectar. Confira se o backend está funcionando."
-    : erro.message;
-}
-
 function nomePerfil(perfil) {
   return perfis.find((item) => item.valor === perfil)?.texto || perfil;
 }
 
-function formatarData(data) {
-  if (!data) return "Não informado";
-
-  return new Intl.DateTimeFormat("pt-BR", {
-    dateStyle: "short",
-    timeStyle: "short",
-  }).format(new Date(data));
+function ErroCampo({ id, mensagem }) {
+  return mensagem ? (
+    <span className="erro-campo" id={id}>
+      {mensagem}
+    </span>
+  ) : null;
 }
 
-export default function UsuariosPage() {
+export default function UsuariosPage({ usuarioLogado, onSessaoAlterada }) {
   const [usuarios, setUsuarios] = useState([]);
   const [mecanicos, setMecanicos] = useState([]);
   const [carregando, setCarregando] = useState(true);
@@ -50,9 +47,12 @@ export default function UsuariosPage() {
   const [salvando, setSalvando] = useState(false);
   const [alterandoId, setAlterandoId] = useState(null);
   const [erro, setErro] = useState("");
+  const [errosCampos, setErrosCampos] = useState({});
   const [sucesso, setSucesso] = useState("");
+  const [senhaDoUsuarioId, setSenhaDoUsuarioId] = useState(null);
 
   const campoNome = useRef(null);
+  const [confirmar, dialogoConfirmacao] = useConfirmacao();
   const ocupado = salvando || alterandoId !== null;
 
   useEffect(() => {
@@ -65,7 +65,7 @@ export default function UsuariosPage() {
       try {
         const [listaUsuarios, listaMecanicos] = await Promise.all([
           listarUsuarios(controller.signal),
-          listarMecanicosParaUsuarios(controller.signal),
+          listarMecanicosAtivos(controller.signal),
         ]);
 
         if (!controller.signal.aborted) {
@@ -90,6 +90,7 @@ export default function UsuariosPage() {
 
   function limparMensagens() {
     setErro("");
+    setErrosCampos({});
     setSucesso("");
   }
 
@@ -105,6 +106,7 @@ export default function UsuariosPage() {
 
   function iniciarEdicao(usuario) {
     limparMensagens();
+    setSenhaDoUsuarioId(null);
     setEditandoId(usuario.id);
     setNome(usuario.nome);
     setEmail(usuario.email);
@@ -131,7 +133,6 @@ export default function UsuariosPage() {
 
     if (ocupado) return;
 
-    setSalvando(true);
     limparMensagens();
 
     const dados = {
@@ -140,6 +141,28 @@ export default function UsuariosPage() {
       perfil,
       mecanicoId: perfil === "MECANICO" ? Number(mecanicoId) : null,
     };
+
+    const errosLocais = {};
+
+    if (!dados.nome) errosLocais.nome = "Informe o nome";
+    if (!dados.email) errosLocais.email = "Informe o e-mail";
+    if (editandoId === null) {
+      const erroSenha = validarSenha(senha);
+      if (erroSenha) errosLocais.senha = erroSenha;
+    }
+    if (perfil === "MECANICO" && !mecanicoId) {
+      errosLocais.mecanicoId = "Selecione o mecânico associado";
+    }
+
+    if (Object.keys(errosLocais).length > 0) {
+      setErrosCampos(errosLocais);
+      setErro("Confira os campos destacados.");
+      return;
+    }
+
+    const alterandoProprioUsuario = editandoId === usuarioLogado?.id;
+
+    setSalvando(true);
 
     try {
       let salvo;
@@ -161,47 +184,48 @@ export default function UsuariosPage() {
       atualizarLista(salvo);
       limparFormulario();
       setSucesso(mensagem);
+
+      // O próprio nome ou perfil mudou: atualiza o cabeçalho e o menu.
+      if (alterandoProprioUsuario) {
+        onSessaoAlterada?.();
+      }
     } catch (error) {
       setErro(mensagemErro(error));
+      setErrosCampos(error.campos || {});
     } finally {
       setSalvando(false);
     }
   }
 
-  async function alterarSenha(usuario) {
-    const novaSenha = window.prompt(
-      `Informe a nova senha para ${usuario.nome}. Mínimo de 8 caracteres.`,
-    );
-
-    if (novaSenha === null) return;
-
-    if (novaSenha.length < 8 || novaSenha.length > 72) {
-      setErro("A senha deve possuir entre 8 e 72 caracteres.");
-      setSucesso("");
-      return;
-    }
-
-    setAlterandoId(usuario.id);
+  function abrirAlteracaoSenha(usuario) {
     limparMensagens();
+    setSenhaDoUsuarioId(usuario.id);
+  }
 
-    try {
-      await alterarSenhaUsuario(usuario.id, novaSenha);
-      setSucesso(`Senha de ${usuario.nome} alterada com sucesso.`);
-    } catch (error) {
-      setErro(mensagemErro(error));
-    } finally {
-      setAlterandoId(null);
-    }
+  function concluirAlteracaoSenha(mensagem) {
+    setSenhaDoUsuarioId(null);
+    setSucesso(mensagem);
   }
 
   async function alternarStatus(usuario) {
     if (ocupado) return;
 
-    const acao = usuario.ativo ? "Inativar" : "Ativar";
+    const confirmou = await confirmar(
+      usuario.ativo
+        ? {
+            titulo: "Inativar usuário",
+            mensagem: `Inativar "${usuario.nome}"? O acesso ao sistema é bloqueado e as sessões abertas são encerradas. O histórico registrado por esse usuário é mantido.`,
+            textoConfirmar: "Inativar",
+            perigo: true,
+          }
+        : {
+            titulo: "Ativar usuário",
+            mensagem: `Ativar "${usuario.nome}"? O acesso ao sistema volta a ser permitido.`,
+            textoConfirmar: "Ativar",
+          },
+    );
 
-    if (!window.confirm(`${acao} o usuário "${usuario.nome}"?`)) {
-      return;
-    }
+    if (!confirmou) return;
 
     setAlterandoId(usuario.id);
     limparMensagens();
@@ -227,17 +251,34 @@ export default function UsuariosPage() {
     }
   }
 
+  // Na edição, o mecânico já associado aparece mesmo que esteja inativo.
+  const usuarioEditado = usuarios.find((item) => item.id === editandoId);
+  const opcoesMecanico =
+    usuarioEditado?.mecanicoId &&
+    !mecanicos.some((item) => item.id === usuarioEditado.mecanicoId)
+      ? [
+          ...mecanicos,
+          {
+            id: usuarioEditado.mecanicoId,
+            nome: usuarioEditado.mecanicoNome,
+            ativo: false,
+          },
+        ]
+      : mecanicos;
+
   const usuariosOrdenados = [...usuarios].sort(
     (a, b) => a.nome.localeCompare(b.nome, "pt-BR") || a.id - b.id,
   );
 
   return (
-    <main className="pagina">
+    <div className="pagina">
       <header className="cabecalho-pagina">
         <p className="etiqueta">ADMINISTRAÇÃO</p>
         <h1>Usuários</h1>
         <p>Gerencie os acessos e as permissões dos funcionários.</p>
       </header>
+
+      {dialogoConfirmacao}
 
       {carregando && (
         <p className="aviso" role="status">
@@ -272,7 +313,7 @@ export default function UsuariosPage() {
                 <legend className="legenda-formulario">Dados de acesso</legend>
 
                 <div className="campo">
-                  <label htmlFor="usuario-nome">Nome — obrigatório</label>
+                  <label htmlFor="usuario-nome">Nome *</label>
                   <input
                     ref={campoNome}
                     id="usuario-nome"
@@ -284,11 +325,16 @@ export default function UsuariosPage() {
                     }}
                     maxLength={150}
                     required
+                    aria-invalid={Boolean(errosCampos.nome)}
+                    aria-describedby={
+                      errosCampos.nome ? "erro-usuario-nome" : undefined
+                    }
                   />
+                  <ErroCampo id="erro-usuario-nome" mensagem={errosCampos.nome} />
                 </div>
 
                 <div className="campo">
-                  <label htmlFor="usuario-email">E-mail — obrigatório</label>
+                  <label htmlFor="usuario-email">E-mail *</label>
                   <input
                     id="usuario-email"
                     type="email"
@@ -298,15 +344,22 @@ export default function UsuariosPage() {
                       limparMensagens();
                     }}
                     maxLength={255}
+                    autoComplete="off"
                     required
+                    aria-invalid={Boolean(errosCampos.email)}
+                    aria-describedby={
+                      errosCampos.email ? "erro-usuario-email" : undefined
+                    }
+                  />
+                  <ErroCampo
+                    id="erro-usuario-email"
+                    mensagem={errosCampos.email}
                   />
                 </div>
 
                 {editandoId === null && (
                   <div className="campo">
-                    <label htmlFor="usuario-senha">
-                      Senha — mínimo de 8 caracteres
-                    </label>
+                    <label htmlFor="usuario-senha">Senha *</label>
                     <input
                       id="usuario-senha"
                       type="password"
@@ -315,16 +368,24 @@ export default function UsuariosPage() {
                         setSenha(evento.target.value);
                         limparMensagens();
                       }}
-                      minLength={8}
-                      maxLength={72}
+                      maxLength={SENHA_MAXIMO}
                       autoComplete="new-password"
                       required
+                      aria-invalid={Boolean(errosCampos.senha)}
+                      aria-describedby={`ajuda-usuario-senha${errosCampos.senha ? " erro-usuario-senha" : ""}`}
+                    />
+                    <span className="ajuda-campo" id="ajuda-usuario-senha">
+                      {AJUDA_SENHA}
+                    </span>
+                    <ErroCampo
+                      id="erro-usuario-senha"
+                      mensagem={errosCampos.senha}
                     />
                   </div>
                 )}
 
                 <div className="campo">
-                  <label htmlFor="usuario-perfil">Perfil de acesso</label>
+                  <label htmlFor="usuario-perfil">Perfil de acesso *</label>
                   <select
                     id="usuario-perfil"
                     value={perfil}
@@ -345,7 +406,7 @@ export default function UsuariosPage() {
 
                 {perfil === "MECANICO" && (
                   <div className="campo">
-                    <label htmlFor="usuario-mecanico">Mecânico associado</label>
+                    <label htmlFor="usuario-mecanico">Mecânico associado *</label>
                     <select
                       id="usuario-mecanico"
                       value={mecanicoId}
@@ -354,14 +415,25 @@ export default function UsuariosPage() {
                         limparMensagens();
                       }}
                       required
+                      aria-invalid={Boolean(errosCampos.mecanicoId)}
+                      aria-describedby={
+                        errosCampos.mecanicoId
+                          ? "erro-usuario-mecanico"
+                          : undefined
+                      }
                     >
                       <option value="">Selecione um mecânico</option>
-                      {mecanicos.map((mecanico) => (
+                      {opcoesMecanico.map((mecanico) => (
                         <option key={mecanico.id} value={mecanico.id}>
                           {mecanico.nome}
+                          {mecanico.ativo === false ? " (inativo)" : ""}
                         </option>
                       ))}
                     </select>
+                    <ErroCampo
+                      id="erro-usuario-mecanico"
+                      mensagem={errosCampos.mecanicoId}
+                    />
                   </div>
                 )}
 
@@ -408,7 +480,10 @@ export default function UsuariosPage() {
             <ul className="lista-clientes">
               {usuariosOrdenados.map((usuario) => (
                 <li className="cartao-cliente" key={usuario.id}>
-                  <h2>{usuario.nome}</h2>
+                  <h2>
+                    {usuario.nome}
+                    {usuario.id === usuarioLogado?.id && " (você)"}
+                  </h2>
                   <p>{usuario.email}</p>
                   <p>Perfil: {nomePerfil(usuario.perfil)}</p>
 
@@ -416,7 +491,7 @@ export default function UsuariosPage() {
                     <p>Mecânico associado: {usuario.mecanicoNome}</p>
                   )}
 
-                  <p>Cadastrado em: {formatarData(usuario.dataCadastro)}</p>
+                  <p>Cadastrado em: {formatarDataHora(usuario.dataCadastro)}</p>
 
                   <span
                     className={
@@ -441,8 +516,10 @@ export default function UsuariosPage() {
                     <button
                       type="button"
                       className="botao-secundario"
-                      disabled={ocupado || !usuario.ativo}
-                      onClick={() => alterarSenha(usuario)}
+                      disabled={
+                        ocupado || !usuario.ativo || senhaDoUsuarioId !== null
+                      }
+                      onClick={() => abrirAlteracaoSenha(usuario)}
                     >
                       Alterar senha
                     </button>
@@ -452,7 +529,15 @@ export default function UsuariosPage() {
                       className={
                         usuario.ativo ? "botao-perigo" : "botao-secundario"
                       }
-                      disabled={ocupado}
+                      disabled={
+                        ocupado ||
+                        (usuario.ativo && usuario.id === usuarioLogado?.id)
+                      }
+                      title={
+                        usuario.ativo && usuario.id === usuarioLogado?.id
+                          ? "Você não pode inativar o próprio acesso."
+                          : undefined
+                      }
                       onClick={() => alternarStatus(usuario)}
                     >
                       {alterandoId === usuario.id
@@ -462,12 +547,21 @@ export default function UsuariosPage() {
                           : "Ativar"}
                     </button>
                   </div>
+
+                  {senhaDoUsuarioId === usuario.id && (
+                    <AlteracaoSenhaForm
+                      usuario={usuario}
+                      propria={usuario.id === usuarioLogado?.id}
+                      onConcluido={concluirAlteracaoSenha}
+                      onCancelar={() => setSenhaDoUsuarioId(null)}
+                    />
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </>
       )}
-    </main>
+    </div>
   );
 }

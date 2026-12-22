@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import ClienteForm from "../components/ClienteForm";
 import { listarClientes, excluirCliente } from "../services/clienteService";
 import VeiculosClientePage from "./VeiculosClientePage";
+import useConfirmacao from "../hooks/useConfirmacao";
+import { mensagemErro } from "../services/api";
 
 function normalizarTexto(valor) {
   return String(valor ?? "")
@@ -26,6 +28,8 @@ export default function ClientesPage() {
   const [erroExclusao, setErroExclusao] = useState("");
   const [clienteDosVeiculos, setClienteDosVeiculos] = useState(null);
   const [pesquisa, setPesquisa] = useState("");
+  const [tentativa, setTentativa] = useState(0);
+  const [confirmar, dialogoConfirmacao] = useConfirmacao();
 
   const ocupado = salvando || excluindoId !== null;
   const termoTexto = normalizarTexto(pesquisa);
@@ -49,15 +53,18 @@ export default function ClientesPage() {
     const controller = new AbortController();
 
     async function carregarClientes() {
+      setCarregando(true);
+      setErro("");
+
       try {
         const dados = await listarClientes(controller.signal);
 
         if (!controller.signal.aborted) {
           setClientes(dados);
         }
-      } catch {
+      } catch (error) {
         if (!controller.signal.aborted) {
-          setErro("Não foi possível carregar os clientes. Tente novamente.");
+          setErro(mensagemErro(error));
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -69,7 +76,7 @@ export default function ClientesPage() {
     carregarClientes();
 
     return () => controller.abort();
-  }, []);
+  }, [tentativa]);
 
   function salvarClienteNaLista(clienteSalvo) {
     setClientes((atuais) => {
@@ -95,6 +102,7 @@ export default function ClientesPage() {
 
   function iniciarEdicao(cliente) {
     setSucesso("");
+    setErroExclusao("");
     setClienteEmEdicao(cliente);
     document.getElementById("titulo-cadastro")?.scrollIntoView({
       behavior: "smooth",
@@ -110,9 +118,12 @@ export default function ClientesPage() {
   async function confirmarExclusao(cliente) {
     if (ocupado) return;
 
-    const confirmou = window.confirm(
-      `Excluir o cliente "${cliente.nome}"? Esta ação não pode ser desfeita.`,
-    );
+    const confirmou = await confirmar({
+      titulo: "Excluir cliente",
+      mensagem: `Excluir o cliente "${cliente.nome}"? Esta ação não pode ser desfeita.`,
+      textoConfirmar: "Excluir cliente",
+      perigo: true,
+    });
 
     if (!confirmou) return;
 
@@ -131,11 +142,7 @@ export default function ClientesPage() {
 
       setSucesso("Cliente excluído com sucesso.");
     } catch (error) {
-      setErroExclusao(
-        error instanceof TypeError
-          ? "Não foi possível conectar. Tente novamente."
-          : error.message,
-      );
+      setErroExclusao(mensagemErro(error));
     } finally {
       setExcluindoId(null);
     }
@@ -152,7 +159,7 @@ export default function ClientesPage() {
   }
 
   return (
-    <main className="pagina">
+    <div className="pagina">
       <header className="cabecalho-pagina">
         <p className="etiqueta">CADASTROS</p>
         <h1>Clientes</h1>
@@ -165,10 +172,15 @@ export default function ClientesPage() {
         </p>
       )}
 
-      {erro && (
+      {dialogoConfirmacao}
+
+      {!carregando && erro && (
         <div className="aviso aviso-erro" role="alert">
           <p>{erro}</p>
-          <button type="button" onClick={() => window.location.reload()}>
+          <button
+            type="button"
+            onClick={() => setTentativa((atual) => atual + 1)}
+          >
             Tentar novamente
           </button>
         </div>
@@ -278,6 +290,6 @@ export default function ClientesPage() {
           )}
         </>
       )}
-    </main>
+    </div>
   );
 }

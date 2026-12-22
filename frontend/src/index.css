@@ -974,7 +974,8 @@ button:not(.item-navegacao):not(.botao-sair):not(.botao-secundario):not(
   color: var(--cor-sucesso);
 }
 
-.situacao-reprovado {
+.situacao-reprovado,
+.situacao-aguardando-devolucao {
   border-color: rgba(255, 102, 109, 0.3);
   background: var(--cor-erro-fundo);
   color: var(--cor-erro);
@@ -984,6 +985,12 @@ button:not(.item-navegacao):not(.botao-sair):not(.botao-secundario):not(
   border-color: rgba(57, 230, 0, 0.3);
   background: var(--cor-verde-suave);
   color: var(--cor-verde);
+}
+
+.situacao-entregue {
+  border-color: rgba(160, 160, 170, 0.35);
+  background: rgba(160, 160, 170, 0.1);
+  color: inherit;
 }
 
 .situacao-os {
@@ -1201,34 +1208,9 @@ button:not(.item-navegacao):not(.botao-sair):not(.botao-secundario):not(
   margin: 0;
 }
 
-.barra-superior {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 15px 24px;
-  border-bottom: 1px solid var(--cor-borda);
-  background: var(--cor-superficie);
-}
 
-.marca {
-  color: var(--cor-verde);
-  font-size: 17px;
-  font-weight: 800;
-}
 
-.navegacao-principal {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 
-.area-usuario {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: var(--cor-texto-secundario);
-  font-size: 12px;
-}
 
 .situacao-mecanico.situacao-ativa {
   color: var(--cor-sucesso);
@@ -1450,4 +1432,67 @@ button:not(.item-navegacao):not(.botao-sair):not(.botao-secundario):not(
   .cartao-cliente dd {
     margin-bottom: 8px;
   }
+}
+
+/* Janela de confirmação (substitui window.confirm) */
+.dialogo-confirmacao {
+  width: min(460px, calc(100vw - 32px));
+  margin: auto;
+  padding: 24px;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-card);
+  background: var(--cor-superficie);
+  box-shadow: var(--sombra-card);
+  color: var(--cor-texto);
+}
+
+.dialogo-confirmacao::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.dialogo-confirmacao h2 {
+  margin-bottom: 10px;
+  font-size: 17px;
+}
+
+.dialogo-confirmacao p {
+  color: var(--cor-texto-secundario);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* Filtros da lista de ordens de serviço */
+.filtros-os {
+  margin-bottom: 14px;
+}
+
+/* Aviso geral abaixo do cabeçalho (ex.: falha ao sair) */
+.aviso-sistema {
+  margin: 14px 24px 0;
+}
+
+.formulario-cartao > p {
+  margin-bottom: 14px;
+  color: var(--cor-texto-secundario);
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .dialogo-confirmacao .acoes-formulario button {
+    width: 100%;
+  }
+
+  .aviso-sistema {
+    margin: 12px 16px 0;
+  }
+}
+
+/* Textos longos (nomes, e-mails) não podem criar rolagem horizontal */
+.cartao-cliente h2,
+.cartao-cliente p,
+.cabecalho-os h2,
+.resumo-os,
+.usuario-dados strong {
+  overflow-wrap: anywhere;
 }

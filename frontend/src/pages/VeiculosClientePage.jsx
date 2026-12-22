@@ -4,6 +4,8 @@ import {
   listarVeiculos,
   excluirVeiculo,
 } from "../services/veiculoService";
+import useConfirmacao from "../hooks/useConfirmacao";
+import { mensagemErro } from "../services/api";
 
 const tipos = [
   "Moto Elétrica",
@@ -17,17 +19,11 @@ const tipos = [
 ];
 
 const campos = [
-  { nome: "marca", rotulo: "Marca", limite: 100, obrigatorio: true },
-  { nome: "modelo", rotulo: "Modelo", limite: 100, obrigatorio: true },
-  { nome: "cor", rotulo: "Cor", limite: 50, obrigatorio: true },
+  { nome: "marca", rotulo: "Marca *", limite: 100, obrigatorio: true },
+  { nome: "modelo", rotulo: "Modelo *", limite: 100, obrigatorio: true },
+  { nome: "cor", rotulo: "Cor *", limite: 50, obrigatorio: true },
   { nome: "placa", rotulo: "Placa — opcional", limite: 20, obrigatorio: false },
 ];
-
-function mensagemErro(erro) {
-  return erro instanceof TypeError
-    ? "Não foi possível conectar. Confira se o backend está funcionando."
-    : erro.message;
-}
 
 function normalizarTexto(valor) {
   return String(valor ?? "")
@@ -56,6 +52,7 @@ export default function VeiculosClientePage({ cliente, onVoltar }) {
   const [erroExclusao, setErroExclusao] = useState("");
   const [sucessoExclusao, setSucessoExclusao] = useState("");
   const [pesquisa, setPesquisa] = useState("");
+  const [confirmar, dialogoConfirmacao] = useConfirmacao();
 
   const termoPesquisa = normalizarTexto(pesquisa);
   const termoPlaca = normalizarPlaca(pesquisa);
@@ -108,12 +105,26 @@ export default function VeiculosClientePage({ cliente, onVoltar }) {
 
     const veiculo = {
       clienteId: cliente.id,
-      tipo: dados.get("tipo"),
+      tipo: dados.get("tipo") || "",
       marca: dados.get("marca").trim(),
       modelo: dados.get("modelo").trim(),
       cor: dados.get("cor").trim(),
       placa: dados.get("placa").trim() || null,
     };
+
+    const errosLocais = {};
+
+    if (!veiculo.tipo) errosLocais.tipo = "Selecione o tipo do veículo";
+    if (!veiculo.marca) errosLocais.marca = "Informe a marca";
+    if (!veiculo.modelo) errosLocais.modelo = "Informe o modelo";
+    if (!veiculo.cor) errosLocais.cor = "Informe a cor";
+
+    if (Object.keys(errosLocais).length > 0) {
+      setErrosCampos(errosLocais);
+      setErroCadastro("Confira os campos destacados.");
+      setSucesso("");
+      return;
+    }
 
     setSalvando(true);
     setErroCadastro("");
@@ -136,11 +147,16 @@ export default function VeiculosClientePage({ cliente, onVoltar }) {
   }
 
   async function excluir(veiculo) {
-    const confirmado = window.confirm(
-      `Deseja realmente excluir o veículo ${veiculo.marca} ${veiculo.modelo}?`,
-    );
+    if (excluindoId !== null || salvando) return;
 
-    if (!confirmado || excluindoId !== null) return;
+    const confirmado = await confirmar({
+      titulo: "Excluir veículo",
+      mensagem: `Excluir o veículo ${veiculo.marca} ${veiculo.modelo}? Esta ação não pode ser desfeita.`,
+      textoConfirmar: "Excluir veículo",
+      perigo: true,
+    });
+
+    if (!confirmado) return;
 
     setExcluindoId(veiculo.id);
     setErroExclusao("");
@@ -161,7 +177,7 @@ export default function VeiculosClientePage({ cliente, onVoltar }) {
   }
 
   return (
-    <main className="pagina">
+    <div className="pagina">
       <button
         type="button"
         className="botao-secundario"
@@ -170,6 +186,8 @@ export default function VeiculosClientePage({ cliente, onVoltar }) {
       >
         Voltar para clientes
       </button>
+
+      {dialogoConfirmacao}
 
       <header className="cabecalho-pagina cabecalho-veiculos">
         <p className="etiqueta">CADASTROS</p>
@@ -202,7 +220,7 @@ export default function VeiculosClientePage({ cliente, onVoltar }) {
             aria-labelledby="titulo-novo-veiculo"
           >
             <h2 id="titulo-novo-veiculo">Novo veículo</h2>
-            <p>Tipo, marca, modelo e cor são obrigatórios.</p>
+            <p>Campos marcados com * são obrigatórios.</p>
 
             <form onSubmit={salvar} noValidate>
               <fieldset disabled={salvando || excluindoId !== null}>
@@ -210,7 +228,7 @@ export default function VeiculosClientePage({ cliente, onVoltar }) {
 
                 <div className="grade-formulario">
                   <div className="campo">
-                    <label htmlFor="veiculo-tipo">Tipo</label>
+                    <label htmlFor="veiculo-tipo">Tipo *</label>
                     <select
                       id="veiculo-tipo"
                       name="tipo"
@@ -341,9 +359,10 @@ export default function VeiculosClientePage({ cliente, onVoltar }) {
 
                   <button
                     type="button"
-                    className="botao-secundario"
+                    className="botao-perigo"
                     disabled={excluindoId !== null || salvando}
                     onClick={() => excluir(veiculo)}
+                    aria-label={`Excluir veículo ${veiculo.marca} ${veiculo.modelo}`}
                   >
                     {excluindoId === veiculo.id
                       ? "Excluindo..."
@@ -355,6 +374,6 @@ export default function VeiculosClientePage({ cliente, onVoltar }) {
           )}
         </>
       )}
-    </main>
+    </div>
   );
 }
