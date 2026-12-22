@@ -6,6 +6,15 @@ import OrdensServicoPage from "./pages/OrdensServicoPage";
 import UsuariosPage from "./pages/UsuariosPage";
 import LoginPage from "./pages/LoginPage";
 import { obterSessao, sair } from "./services/authService";
+import { aoEncerrarSessao, ErroApi, mensagemErro } from "./services/api";
+
+const PAGINA_INICIAL = "clientes";
+
+const nomesPerfil = {
+  ADMINISTRADOR: "Administrador",
+  ATENDIMENTO: "Atendimento",
+  MECANICO: "Mecânico",
+};
 
 const paginas = [
   {
@@ -42,26 +51,75 @@ const paginas = [
 ];
 
 export default function App() {
-  const [pagina, setPagina] = useState("clientes");
+  const [pagina, setPagina] = useState(PAGINA_INICIAL);
   const [usuario, setUsuario] = useState(undefined);
   const [menuAberto, setMenuAberto] = useState(false);
   const [saindo, setSaindo] = useState(false);
+  const [erroSaida, setErroSaida] = useState("");
+  // Aviso exibido na tela de login (sessão encerrada, falha de conexão).
+  const [avisoLogin, setAvisoLogin] = useState("");
 
   useEffect(() => {
     obterSessao()
       .then(setUsuario)
-      .catch(() => setUsuario(null));
+      .catch((erro) => {
+        setAvisoLogin(mensagemErro(erro));
+        setUsuario(null);
+      });
   }, []);
+
+  // Qualquer 401 fora do login leva de volta à tela de login, uma única vez.
+  useEffect(
+    () =>
+      aoEncerrarSessao(() => {
+        setUsuario(null);
+        setPagina(PAGINA_INICIAL);
+        setMenuAberto(false);
+        setErroSaida("");
+        setAvisoLogin(
+          "Sua sessão foi encerrada. Entre novamente para continuar.",
+        );
+      }),
+    [],
+  );
+
+  function aoEntrar(usuarioAutenticado) {
+    setAvisoLogin("");
+    setPagina(PAGINA_INICIAL);
+    setUsuario(usuarioAutenticado);
+  }
+
+  // Recarrega os dados do usuário logado (ex.: o próprio perfil foi alterado).
+  async function atualizarSessao() {
+    try {
+      const atual = await obterSessao();
+
+      if (atual) {
+        setUsuario(atual);
+      }
+    } catch {
+      // A próxima requisição trata eventual falha de sessão ou de conexão.
+    }
+  }
 
   async function encerrarSessao() {
     if (saindo) return;
 
     setSaindo(true);
+    setErroSaida("");
 
     try {
       await sair();
-      setPagina("clientes");
+      setAvisoLogin("");
+      setPagina(PAGINA_INICIAL);
       setUsuario(null);
+    } catch (erro) {
+      if (erro instanceof ErroApi && erro.status === 401) {
+        // A sessão já havia terminado; o aviso global leva ao login.
+        return;
+      }
+
+      setErroSaida(`Não foi possível sair. ${mensagemErro(erro)}`);
     } finally {
       setSaindo(false);
     }
@@ -76,7 +134,10 @@ export default function App() {
     (item) => !item.somenteAdministrador || usuario?.perfil === "ADMINISTRADOR",
   );
 
-  const paginaAtual = paginasVisiveis.find((item) => item.id === pagina);
+  // Página fora do perfil (ex.: após troca de perfil) volta para a inicial.
+  const paginaAtual =
+    paginasVisiveis.find((item) => item.id === pagina) ?? paginasVisiveis[0];
+  const ehAdministrador = usuario?.perfil === "ADMINISTRADOR";
 
   if (usuario === undefined) {
     return (
@@ -90,7 +151,7 @@ export default function App() {
   }
 
   if (usuario === null) {
-    return <LoginPage aoEntrar={setUsuario} />;
+    return <LoginPage aoEntrar={aoEntrar} aviso={avisoLogin} />;
   }
 
   return (
@@ -126,9 +187,9 @@ export default function App() {
               key={item.id}
               type="button"
               className={`item-navegacao ${
-                pagina === item.id ? "item-navegacao-ativo" : ""
+                paginaAtual.id === item.id ? "item-navegacao-ativo" : ""
               }`}
-              aria-current={pagina === item.id ? "page" : undefined}
+              aria-current={paginaAtual.id === item.id ? "page" : undefined}
               onClick={() => navegar(item.id)}
             >
               <span className="item-navegacao-icone" aria-hidden="true">
@@ -177,7 +238,7 @@ export default function App() {
 
               <div className="usuario-dados">
                 <strong>{usuario.nome}</strong>
-                <span>{usuario.perfil}</span>
+                <span>{nomesPerfil[usuario.perfil] || usuario.perfil}</span>
               </div>
             </div>
 
@@ -192,6 +253,12 @@ export default function App() {
           </div>
         </header>
 
+        {erroSaida && (
+          <div className="aviso aviso-erro aviso-sistema" role="alert">
+            <p>{erroSaida}</p>
+          </div>
+        )}
+
         <main className="conteudo-principal">
           <div className="introducao-pagina">
             <div>
@@ -201,16 +268,21 @@ export default function App() {
           </div>
 
           <div className="conteudo-paginas">
-            {pagina === "clientes" && <ClientesPage />}
+            {paginaAtual.id === "clientes" && <ClientesPage />}
 
-            {pagina === "mecanicos" && <MecanicosPage />}
+            {paginaAtual.id === "mecanicos" && (
+              <MecanicosPage podeGerenciar={ehAdministrador} />
+            )}
 
-            {pagina === "agendamentos" && <AgendamentosPage />}
+            {paginaAtual.id === "agendamentos" && <AgendamentosPage />}
 
-            {pagina === "ordens-servico" && <OrdensServicoPage />}
+            {paginaAtual.id === "ordens-servico" && <OrdensServicoPage />}
 
-            {pagina === "usuarios" && usuario.perfil === "ADMINISTRADOR" && (
-              <UsuariosPage />
+            {paginaAtual.id === "usuarios" && ehAdministrador && (
+              <UsuariosPage
+                usuarioLogado={usuario}
+                onSessaoAlterada={atualizarSessao}
+              />
             )}
           </div>
         </main>

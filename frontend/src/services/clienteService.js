@@ -1,69 +1,21 @@
-import { apiFetch } from "./api";
+import { apiFetch, json, lerResposta } from "./api.js";
 
 export async function listarClientes(signal) {
-  const resposta = await apiFetch("/api/clientes", { signal });
-
-  if (!resposta.ok) {
-    throw new Error("Não foi possível carregar os clientes.");
-  }
-
-  return resposta.json();
+  return lerResposta(await apiFetch("/api/clientes", { signal }));
 }
 
 export async function cadastrarCliente(cliente) {
-  const resposta = await apiFetch("/api/clientes", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(cliente),
-  });
-
-  if (!resposta.ok) {
-    const dados = await resposta.json().catch(() => ({}));
-
-    const erro = new Error(
-      dados.mensagem || "Não foi possível cadastrar o cliente.",
-    );
-
-    erro.campos = dados.campos || {};
-    throw erro;
-  }
-
-  return resposta.json();
+  return lerResposta(await apiFetch("/api/clientes", json("POST", cliente)));
 }
 
 export async function atualizarCliente(id, cliente) {
-  const resposta = await apiFetch(`/api/clientes/${id}`, {
-    method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(cliente),
-  });
-
-  if (!resposta.ok) {
-    const dados = await resposta.json().catch(() => ({}));
-
-    const erro = new Error(
-      dados.mensagem || "Não foi possível atualizar o cliente.",
-    );
-
-    erro.campos = dados.campos || {};
-    throw erro;
-  }
-
-  return resposta.json();
+  return lerResposta(
+    await apiFetch(`/api/clientes/${id}`, json("PUT", cliente)),
+  );
 }
 
 export async function excluirCliente(id) {
-  const resposta = await apiFetch(`/api/clientes/${id}`, {
-    method: "DELETE",
-  });
-
-  if (!resposta.ok) {
-    const dados = await resposta.json().catch(() => ({}));
-
-    throw new Error(dados.mensagem || "Não foi possível excluir o cliente.");
-  }
+  return lerResposta(
+    await apiFetch(`/api/clientes/${id}`, { method: "DELETE" }),
+  );
 }

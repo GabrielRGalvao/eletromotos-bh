@@ -1,30 +1,24 @@
-import { apiFetch, atualizarTokenCsrf } from "./api";
-
-async function dadosDaResposta(resposta) {
-  return resposta.json().catch(() => ({}));
-}
+import {
+  apiFetch,
+  atualizarTokenCsrf,
+  json,
+  lerResposta,
+  reiniciarControleDeSessao,
+} from "./api.js";
 
 export async function entrar(dados) {
-  const resposta = await apiFetch("/api/auth/login", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(dados),
-  });
+  const usuario = await lerResposta(
+    await apiFetch("/api/auth/login", json("POST", dados)),
+  );
 
-  if (!resposta.ok) {
-    const corpo = await dadosDaResposta(resposta);
-    throw new Error(corpo.mensagem || "Não foi possível entrar.");
-  }
-
-  const usuario = await resposta.json();
-
+  // O login gera uma nova sessão e um novo token CSRF.
   await atualizarTokenCsrf();
+  reiniciarControleDeSessao();
 
   return usuario;
 }
 
+/** Usuário da sessão atual, ou null quando não há sessão válida. */
 export async function obterSessao() {
   await atualizarTokenCsrf();
 
@@ -34,20 +28,9 @@ export async function obterSessao() {
     return null;
   }
 
-  if (!resposta.ok) {
-    throw new Error("Não foi possível verificar o acesso.");
-  }
-
-  return resposta.json();
+  return lerResposta(resposta);
 }
 
 export async function sair() {
-  const resposta = await apiFetch("/api/auth/logout", {
-    method: "POST",
-  });
-
-  if (!resposta.ok) {
-    const corpo = await dadosDaResposta(resposta);
-    throw new Error(corpo.mensagem || "Não foi possível encerrar a sessão.");
-  }
+  return lerResposta(await apiFetch("/api/auth/logout", { method: "POST" }));
 }
