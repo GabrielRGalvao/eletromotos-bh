@@ -16,3 +16,6 @@
 /backend/uploads/
 
 /backups/
+# Backup: configuração preenchida e dumps nunca vão para o Git
+backup.env
+*.dump

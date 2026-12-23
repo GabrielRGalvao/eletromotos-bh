@@ -1,284 +1,219 @@
 # EletroMotos BH
 
-Sistema web para gerenciamento de uma oficina especializada em veículos de mobilidade elétrica, com controle de clientes, veículos, agendamentos e ordens de serviço.
-
-Projeto desenvolvido para aprendizado, evolução contínua e futura utilização na oficina.
+Sistema web de gestão da EletroMotos BH, oficina especializada em veículos de mobilidade elétrica. Ele organiza o atendimento do agendamento à entrega: clientes, veículos, mecânicos, ordens de serviço e vídeos de vistoria do veículo na entrada e na saída.
 
 ## Funcionalidades
 
-- Cadastro e gerenciamento de clientes.
-- Cadastro e gerenciamento de veículos vinculados aos clientes.
-- Cadastro e gerenciamento de mecânicos.
-- Agendamento de serviços.
-- Distribuição automática de agendamentos entre mecânicos por rodízio.
-- Gerenciamento de ordens de serviço.
-- Registro de vistorias em vídeo.
-- Diagnóstico e elaboração de orçamentos.
-- Aprovação de orçamentos.
-- Acompanhamento da execução e conclusão dos serviços.
-- Proteção do histórico de agendamentos e ordens de serviço.
+**Cadastros**
+
+- Clientes e veículos vinculados a cada cliente. Clientes e veículos com histórico de atendimento não podem ser excluídos.
+- Mecânicos, com ativação e inativação. Mecânicos inativos deixam de receber agendamentos.
+- Usuários com três perfis: administrador, atendimento e mecânico. Um usuário mecânico fica vinculado ao cadastro do mecânico correspondente.
+
+**Atendimento**
+
+- Agendamento de serviços, com distribuição automática entre os mecânicos ativos por rodízio.
+- Cancelamento de agendamentos com registro do motivo.
+- Recebimento do veículo, com vídeo de vistoria de entrada, que abre a ordem de serviço.
+
+**Ordem de serviço**
+
+1. Em diagnóstico: registro do diagnóstico e do orçamento.
+2. Aguardando aprovação: registro da decisão do cliente sobre o orçamento.
+3. Orçamento aprovado: a ordem segue para execução. Orçamento reprovado: o veículo aguarda devolução.
+4. Em execução e concluído.
+5. Entregue: registrada com o vídeo de vistoria de saída.
+
+Cada etapa registra o usuário responsável e o horário. Um trigger no banco impede a exclusão de ordens de serviço e a alteração dos dados de etapas já registradas, inclusive em acessos feitos por fora da aplicação.
+
+**Vídeos de vistoria**
+
+- Formatos MP4, WebM e MOV, com até 100 MB por arquivo.
+- Ficam fora do banco, num diretório ou volume próprio, e são entregues pela API somente a usuários autenticados.
+
+**Acesso**
+
+- Autenticação por sessão HTTP, com proteção CSRF.
+- Limite de tentativas de login por e-mail e por IP.
+- Gestão de usuários e de mecânicos restrita ao administrador.
+- Redefinição de senha dos usuários pelo administrador.
 
 ## Tecnologias
 
-**Backend**
+| Camada | Tecnologias |
+| --- | --- |
+| Backend | Java 21, Spring Boot 4, Spring Web MVC, Spring Data JPA, Spring Security, Bean Validation, Maven |
+| Frontend | React 19, JavaScript, Vite, CSS |
+| Banco de dados | PostgreSQL 17, Flyway |
+| Testes | JUnit, Spring Boot Test, Testcontainers; `node:test` no frontend |
+| Infraestrutura | Docker, Docker Compose, Nginx, Caddy, restic, systemd |
 
-- Java 21
-- Spring Boot
-- Spring Data JPA
-- Spring Security
-- Maven
+## Arquitetura
 
-**Frontend**
-
-- React
-- JavaScript
-- Vite
-- CSS
-
-**Banco de dados e infraestrutura**
-
-- PostgreSQL 17
-- Flyway
-- Docker
-- Docker Compose
-- Nginx
+- **Frontend.** Aplicação de página única (SPA) em React. Em produção, é servido pelo Nginx, que também encaminha as chamadas `/api/` ao backend. No desenvolvimento, o servidor do Vite faz esse encaminhamento para `localhost:8080`.
+- **Backend.** API REST em Spring Boot, organizada por domínio: `cliente`, `veiculo`, `mecanico`, `agendamento`, `ordemservico`, `usuario` e `auth`.
+- **Banco.** As regras de negócio ficam nos serviços. O esquema do banco é versionado por migrations do Flyway, e o Hibernate apenas valida o mapeamento.
+- **Produção.** O Caddy recebe o tráfego HTTPS e o repassa ao Nginx. Backend e PostgreSQL ficam numa rede interna, sem acesso à internet. O backup diário do banco e dos vídeos é enviado, criptografado, a um armazenamento externo. Os detalhes estão em [docs/producao.md](docs/producao.md).
 
 ## Estrutura do projeto
 
 ```text
 eletromotos-bh/
 ├── backend/
-│   ├── src/
-│   ├── .mvn/
-│   ├── mvnw
+│   ├── src/main/java/            código da API, por domínio
+│   ├── src/main/resources/
+│   │   ├── db/migration/         migrations do Flyway
+│   │   └── db/callback/          privilégios do banco reaplicados após as migrations (produção)
+│   ├── src/test/                 testes de integração e de unidade
+│   ├── Dockerfile
 │   └── pom.xml
 ├── frontend/
-│   ├── src/
-│   ├── package.json
-│   └── package-lock.json
-├── .env.example
-├── compose.yaml
-├── compose.prod.yaml
-├── compose.server.yaml
-└── README.md
+│   ├── src/                      páginas, componentes, serviços da API e utilitários
+│   ├── nginx.conf                Nginx da imagem de produção
+│   ├── Dockerfile
+│   └── package.json
+├── deploy/systemd/               agendamento do backup diário e do ensaio mensal de restauração
+├── docs/producao.md              guia de implantação e operação
+├── postgres/init/                criação dos papéis do banco de produção
+├── scripts/
+│   ├── publicar-imagens.sh       build e envio das imagens para o servidor
+│   ├── backup.sh                 backup do banco e dos vídeos
+│   ├── backup-comum.sh           funções compartilhadas pelos scripts de backup
+│   └── restaurar-backup.sh       listagem, verificação e restauração de backups
+├── .env.example                  modelo de configuração da aplicação
+├── backup.env.example            modelo de configuração do backup
+├── Caddyfile                     proxy HTTPS de produção
+├── compose.yaml                  PostgreSQL do desenvolvimento local
+├── compose.prod.yaml             homologação local com backend e frontend em containers
+├── compose.server.yaml           produção
+└── compose.backup-teste.yaml     armazenamento S3 descartável para testar o backup
 ```
 
 ## Requisitos
 
-Para executar o ambiente local:
+- Java 21
+- Node.js 22.12 ou superior na linha 22, com npm
+- Docker com o plugin Compose
 
-- Java 21.
-- Node.js 22.12 ou superior na linha 22.
-- npm.
-- Docker e Docker Compose.
-- Git.
+## Configuração
 
-## Configuração do ambiente
-
-Na raiz do projeto, copie o arquivo de exemplo:
+Na raiz do projeto, crie o `.env` a partir do modelo:
 
 ```bash
 cp .env.example .env
 ```
 
-Configure as variáveis no arquivo `.env`:
+Variáveis usadas no ambiente local:
 
-| Variável            | Descrição                 |
-| ------------------- | ------------------------- |
-| `POSTGRES_DB`       | Nome do banco de dados    |
-| `POSTGRES_USER`     | Usuário do PostgreSQL     |
-| `POSTGRES_PASSWORD` | Senha do PostgreSQL       |
-| `APP_ADMIN_NOME`    | Nome do administrador     |
-| `APP_ADMIN_EMAIL`   | E-mail utilizado no login |
-| `APP_ADMIN_SENHA`   | Senha utilizada no login  |
-| `APP_HTTP_PORT`     | Porta HTTP da aplicação   |
+| Variável | Uso |
+| --- | --- |
+| `POSTGRES_DB` | Nome do banco |
+| `POSTGRES_USER` | Usuário do PostgreSQL |
+| `POSTGRES_PASSWORD` | Senha do PostgreSQL |
+| `APP_ADMIN_NOME`, `APP_ADMIN_EMAIL`, `APP_ADMIN_SENHA` | Primeiro administrador, criado na inicialização quando ainda não existe nenhum |
+| `APP_HTTP_PORT` | Porta da homologação local (`compose.prod.yaml`); padrão `8081` |
 
-Preencha as credenciais antes de iniciar a aplicação.
+As demais variáveis do modelo (`APP_DB_*`, `APP_DOMAIN` e `APP_VERSION`) são usadas somente em produção.
 
-O arquivo `.env` contém configurações locais e credenciais e não deve ser enviado ao Git. O `.env.example` deve ser mantido versionado como modelo de configuração, sem senhas reais.
+O `.env` contém credenciais e é ignorado pelo Git. O `.env.example` deve conter apenas valores de exemplo.
 
-## Banco de dados local
+## Execução local
 
-O arquivo `compose.yaml` inicia somente o PostgreSQL.
+### 1. Banco de dados
 
-Na raiz do projeto, execute:
+O `compose.yaml` inicia apenas o PostgreSQL, publicado em `localhost:5432`, com os dados num volume Docker.
 
 ```bash
 docker compose up -d
-```
-
-Verifique os containers:
-
-```bash
 docker compose ps
 ```
 
-Aguarde o PostgreSQL apresentar o estado `healthy`.
+Aguarde o estado `healthy`. Para parar sem perder os dados, use `docker compose stop`.
 
-O banco fica disponível localmente em:
+Alterar a senha no `.env` depois que o banco foi criado não altera a senha já gravada no PostgreSQL.
 
-```text
-localhost:5432
-```
-
-Os dados são persistidos em um volume Docker.
-
-Para parar o banco sem remover os dados:
-
-```bash
-docker compose stop
-```
-
-Alterar a senha no `.env` após a criação do banco não altera automaticamente a senha armazenada no PostgreSQL.
-
-## Executar o backend
-
-Requisitos: Java 21 e acesso à internet para baixar as dependências na primeira execução.
-
-Antes de iniciar, configure o `.env` e inicie o PostgreSQL conforme a seção anterior.
-
-Na raiz do projeto, entre na pasta `backend`:
+### 2. Backend
 
 ```bash
 cd backend
-```
-
-Execute o Spring Boot pelo Maven Wrapper:
-
-```bash
 ./mvnw spring-boot:run
 ```
 
-O Maven Wrapper deve ser executado dentro da pasta `backend`, pois a aplicação carrega as configurações do arquivo `.env` pelo caminho relativo `../.env`.
+Execute dentro da pasta `backend`, porque a aplicação lê o arquivo `../.env`.
 
-O Flyway gerencia as migrations do banco de dados, enquanto o Hibernate valida a estrutura das tabelas.
+Na inicialização, o Flyway aplica as migrations pendentes. A API fica em `http://localhost:8080`, e `http://localhost:8080/api/status` indica se ela está respondendo.
 
-O servidor inicia em:
+### 3. Frontend
 
-http://localhost:8080
-
-Para verificar se a API está respondendo:
-
-http://localhost:8080/api/status
-
-Para encerrar o backend, pressione `Ctrl + C` no terminal.
-
-## Executar o frontend
-
-Requisitos: Node.js 22.12 ou superior na linha 22 e npm.
-
-Em outro terminal, partindo da raiz do projeto:
+Em outro terminal:
 
 ```bash
 cd frontend
-```
-
-Instale as dependências:
-
-```bash
 npm install
-```
-
-Inicie o ambiente de desenvolvimento:
-
-```bash
 npm run dev
 ```
 
-Abra o endereço exibido no terminal, normalmente:
+Acesse o endereço exibido pelo Vite, normalmente `http://localhost:5173`, e entre com o administrador definido no `.env`.
 
-http://localhost:5173
+### Homologação com Docker Compose
 
-Nas próximas execuções, desde que as dependências não tenham mudado, basta executar `npm run dev`.
-
-Para encerrar o frontend, pressione `Ctrl + C` no terminal.
-
-## Executar a aplicação com Docker Compose
-
-O arquivo `compose.prod.yaml` define os serviços PostgreSQL, backend e frontend.
-
-Com o arquivo `.env` configurado, execute na raiz do projeto:
+O `compose.prod.yaml` constrói as imagens do backend e do frontend e as executa com o PostgreSQL. Ele usa o mesmo volume de banco do `compose.yaml`.
 
 ```bash
 docker compose -f compose.prod.yaml up -d --build
-```
-
-Verifique os serviços:
-
-```bash
 docker compose -f compose.prod.yaml ps
 ```
 
-A aplicação ficará disponível na porta definida por `APP_HTTP_PORT`, cujo valor padrão é `8081`.
+A aplicação fica disponível em `http://localhost:8081` (ou na porta de `APP_HTTP_PORT`), acessível somente pela própria máquina.
 
-Por padrão:
-
-http://localhost:8081
-
-Para consultar os logs:
+Comandos úteis:
 
 ```bash
 docker compose -f compose.prod.yaml logs -f
-```
-
-Para parar os serviços sem remover os dados persistidos:
-
-```bash
 docker compose -f compose.prod.yaml down
 ```
 
-Os volumes do PostgreSQL e dos vídeos são utilizados para persistência dos dados.
+O `down` para os serviços sem remover os volumes. Não use a opção `-v`, que apaga o banco e os vídeos.
 
-## Verificações
+## Testes e verificações
 
 ### Backend
 
-Na pasta `backend`, execute:
-
 ```bash
+cd backend
 ./mvnw test
 ```
 
-Para gerar o pacote:
+Os testes exigem o Docker em execução. Cada execução cria, com o Testcontainers, um PostgreSQL descartável na mesma versão da produção e aplica nele as migrations. Os testes não leem o `.env` nem acessam o banco local.
 
-```bash
-./mvnw package
-```
+Para gerar o pacote: `./mvnw package`.
 
 ### Frontend
 
-Na pasta `frontend`, execute:
-
 ```bash
+cd frontend
+npm test
 npm run lint
 npm run build
 ```
 
-- `npm run lint`: verifica possíveis problemas no código.
-- `npm run build`: gera os arquivos de produção na pasta `dist`.
+- `npm test`: testes da camada de API e dos utilitários.
+- `npm run lint`: análise estática com ESLint.
+- `npm run build`: gera os arquivos de produção em `dist/`.
 
-As pastas `node_modules` e `dist` não devem ser versionadas. O arquivo `package-lock.json` deve ser mantido no Git.
+## Migrations
 
-## Banco de dados e migrations
+As migrations ficam em `backend/src/main/resources/db/migration` e são aplicadas automaticamente pelo Flyway na inicialização do backend.
 
-As alterações na estrutura do banco são gerenciadas pelo Flyway.
+Uma migration já aplicada em qualquer ambiente nunca deve ser alterada. Toda mudança de estrutura deve ser feita numa nova migration, com o próximo número de versão.
 
-As migrations ficam no backend e são executadas automaticamente durante a inicialização da aplicação.
+## Produção
 
-O Hibernate valida o mapeamento das entidades com a estrutura do banco.
+A implantação usa o `compose.server.yaml` e está descrita em [docs/producao.md](docs/producao.md). O guia cobre:
 
-Não altere migrations já aplicadas em ambientes existentes. Novas alterações devem ser registradas em novas migrations.
-
-## Segurança e configurações
-
-- Credenciais e configurações locais devem permanecer no `.env`.
-- O arquivo `.env.example` deve conter somente valores de exemplo.
-- O `.env` não deve ser versionado.
-- As rotas da API exigem autenticação, exceto as explicitamente públicas.
-- A aplicação utiliza sessões HTTP para autenticação.
-
-## Observações
-
-O projeto está em desenvolvimento e sujeito a alterações de funcionalidades, estrutura e infraestrutura.
-
-A configuração de execução local é destinada ao desenvolvimento. A configuração de produção possui serviços e parâmetros próprios.
+- preparação do servidor, DNS e HTTPS;
+- configuração segura do `.env`;
+- papéis do PostgreSQL;
+- publicação das imagens e atualização de versões;
+- monitoramento;
+- backup, restauração, ensaio mensal de restauração e rollback.
