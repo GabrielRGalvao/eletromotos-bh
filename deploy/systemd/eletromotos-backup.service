@@ -1,0 +1,23 @@
+# Backup diário do EletroMotos BH. Instalação em docs/producao.md.
+# Ajuste os caminhos se a aplicação não estiver em /opt/eletromotos-bh.
+[Unit]
+Description=Backup do EletroMotos BH (banco e vídeos)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/eletromotos-bh
+ExecStart=/opt/eletromotos-bh/scripts/backup.sh
+# Prioridade baixa de CPU e disco, para não afetar o atendimento.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# O primeiro envio dos vídeos pode ser longo.
+TimeoutStartSec=12h
+UMask=0077
+NoNewPrivileges=yes
+# Sem PrivateTmp ou ProtectSystem: a pasta temporária do dump
+# (/var/lib/eletromotos-bh/backup) é montada nos containers pelo daemon do
+# Docker, que não enxerga diretórios privados do serviço.

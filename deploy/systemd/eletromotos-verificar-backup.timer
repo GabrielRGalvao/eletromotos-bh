@@ -1,0 +1,11 @@
+# Agenda o ensaio de restauração no dia 1 de cada mês, depois do backup.
+[Unit]
+Description=Agenda mensal da verificação de restauração do EletroMotos BH
+
+[Timer]
+OnCalendar=*-*-01 05:30:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

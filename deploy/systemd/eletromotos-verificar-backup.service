@@ -1,0 +1,19 @@
+# Ensaio mensal de restauração: restaura o snapshot validado mais recente num
+# PostgreSQL descartável e confere banco e vídeos. Não toca na produção.
+# Ajuste os caminhos se a aplicação não estiver em /opt/eletromotos-bh.
+[Unit]
+Description=Verificação de restauração do backup do EletroMotos BH
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/eletromotos-bh
+ExecStart=/opt/eletromotos-bh/scripts/restaurar-backup.sh --verificar latest
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=6h
+UMask=0077
+NoNewPrivileges=yes

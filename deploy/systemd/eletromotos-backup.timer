@@ -1,0 +1,12 @@
+# Agenda o backup diário. Persistent=true executa na próxima inicialização um
+# backup perdido enquanto a VPS estava desligada.
+[Unit]
+Description=Agenda diária do backup do EletroMotos BH
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
