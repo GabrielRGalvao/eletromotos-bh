@@ -1,0 +1,47 @@
+# SOMENTE PARA TESTES do backup e da restauração (nunca na VPS de produção).
+#
+# Acrescenta ao compose.server.yaml um servidor S3 descartável (SeaweedFS), para
+# exercitar o restic com um repositório S3 sem contratar nenhum provedor. Deve
+# ser usado num projeto Compose próprio, que não colida com os containers e
+# volumes existentes, por exemplo:
+#
+#   COMPOSE_PROJECT_NAME=eletromotos-teste-backup \
+#   BACKUP_COMPOSE_EXTRA=compose.backup-teste.yaml scripts/backup.sh
+#
+# Com esse arquivo, o repositório de teste é, no backup.env de teste:
+#   RESTIC_REPOSITORY=s3:http://s3-teste:8333/eletromotos-teste
+#   BACKUP_S3_BUCKET_LOOKUP=path
+#
+# O MinIO não é usado porque suas imagens oficiais deixaram de ser publicadas.
+#
+# Ao final dos testes, remova os containers e volumes do projeto de teste
+# (somente os que têm o prefixo do COMPOSE_PROJECT_NAME de teste).
+#
+# Credenciais: S3_TESTE_CONFIG aponta para um arquivo JSON de identidades do
+# SeaweedFS, criado na hora do teste com chaves aleatórias e permissão 600:
+#   {"identities":[{"name":"teste","credentials":[{"accessKey":"...","secretKey":"..."}],
+#     "actions":["Admin","Read","Write","List","Tagging"]}]}
+
+services:
+  s3-teste:
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+    command:
+      - server
+      - -dir=/data
+      - -master.volumeSizeLimitMB=64
+      - -s3
+      - -s3.port=8333
+      - -s3.config=/etc/seaweedfs/s3.json
+    mem_limit: 1g
+    # Dados num volume descartável do projeto de teste. Não use tmpfs: ele conta
+    # no limite de memória e o container é encerrado (OOM) com arquivos grandes,
+    # perdendo o repositório de teste. Remova o volume ao final dos testes.
+    volumes:
+      - s3_teste_dados:/data
+      - ${S3_TESTE_CONFIG:?Defina S3_TESTE_CONFIG com o caminho do JSON de identidades de teste}:/etc/seaweedfs/s3.json:ro
+    # Sem portas publicadas: acessível apenas pela rede "backup", pelo restic.
+    networks:
+      - backup
+
+volumes:
+  s3_teste_dados:
