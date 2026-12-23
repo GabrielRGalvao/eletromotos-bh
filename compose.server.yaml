@@ -1,14 +1,51 @@
+# Rotação dos logs do Docker: no máximo 3 arquivos de 10 MB por serviço, para que
+# os logs não ocupem o disco compartilhado com o banco e os vídeos.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Restic (backup e restauração). Executado somente sob demanda por
+# scripts/backup.sh e scripts/restaurar-backup.sh, com "docker compose run";
+# os perfis impedem que "up -d" o inicie. As credenciais do repositório chegam
+# pelo ambiente de quem executa o script (lidas de /etc/eletromotos-bh/backup.env),
+# nunca do .env da aplicação. A rede "backup" dá saída para a internet sem
+# acesso à rede "interna": o dump do banco é entregue pelo script.
+x-restic: &restic
+  image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+  mem_limit: 512m
+  logging: *logging
+  environment:
+    - RESTIC_REPOSITORY
+    - RESTIC_PASSWORD
+    - AWS_ACCESS_KEY_ID
+    - AWS_SECRET_ACCESS_KEY
+    - AWS_DEFAULT_REGION
+    - RESTIC_CACHE_DIR=/cache
+  networks:
+    - backup
+
 services:
   postgres:
-    image: postgres:17
+    # Versão e digest fixos. A versão principal (17) nunca muda sem dump e restauração.
+    image: postgres:17.12@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
     restart: unless-stopped
-    env_file: .env
+    mem_limit: 768m
+    logging: *logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Defina POSTGRES_DB no .env}
       POSTGRES_USER: ${POSTGRES_USER:?Defina POSTGRES_USER no .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+      # Senhas dos papéis migracao e aplicacao, usadas por postgres/init/10-papeis.sh
+      # somente na criação do volume.
+      APP_DB_MIGRACAO_SENHA: ${APP_DB_MIGRACAO_SENHA:?Defina APP_DB_MIGRACAO_SENHA no .env}
+      APP_DB_APLICACAO_SENHA: ${APP_DB_APLICACAO_SENHA:?Defina APP_DB_APLICACAO_SENHA no .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - interna
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
@@ -16,31 +53,79 @@ services:
       retries: 10
 
   backend:
-    build: ./backend
+    # Imagem construída fora da VPS (scripts/publicar-imagens.sh) e carregada com
+    # docker load. pull_policy: never impede buscar no Docker Hub uma imagem de
+    # mesmo nome que não seja a nossa.
+    image: eletromotos-bh/backend:${APP_VERSION:?Defina APP_VERSION no .env com a versão publicada (SHA do commit)}
+    pull_policy: never
     restart: unless-stopped
-    env_file: .env
+    mem_limit: 1g
+    logging: *logging
+    # Somente as variáveis de que o backend precisa. Ele não recebe a senha do
+    # superusuário: conecta como "aplicacao" e roda o Flyway como "migracao"
+    # (application-prod.properties). As APP_ADMIN_* são usadas apenas para criar
+    # o primeiro administrador e podem ser removidas depois.
     environment:
       SPRING_PROFILES_ACTIVE: prod
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?Defina POSTGRES_DB no .env}
+      APP_DB_MIGRACAO_SENHA: ${APP_DB_MIGRACAO_SENHA:?Defina APP_DB_MIGRACAO_SENHA no .env}
+      APP_DB_APLICACAO_SENHA: ${APP_DB_APLICACAO_SENHA:?Defina APP_DB_APLICACAO_SENHA no .env}
+      APP_ADMIN_NOME: ${APP_ADMIN_NOME:-}
+      APP_ADMIN_EMAIL: ${APP_ADMIN_EMAIL:-}
+      APP_ADMIN_SENHA: ${APP_ADMIN_SENHA:-}
       APP_VIDEOS_DIRETORIO: /data/vistorias
+      # Heap proporcional ao limite do container (65% de 1 GB). O restante fica
+      # para metaspace, threads e buffers da JVM.
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65"
     depends_on:
       postgres:
         condition: service_healthy
+    # Com 1 vCPU, a JVM e as migrations do Flyway podem levar mais de um minuto
+    # no primeiro start: falhas dentro do start_period não contam.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/api/status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
     volumes:
       - vistorias_data:/data/vistorias
+    networks:
+      - interna
 
   frontend:
-    build: ./frontend
+    image: eletromotos-bh/frontend:${APP_VERSION:?Defina APP_VERSION no .env com a versão publicada (SHA do commit)}
+    pull_policy: never
     restart: unless-stopped
+    mem_limit: 128m
+    logging: *logging
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    # 127.0.0.1, e não localhost: o Nginx escuta apenas em IPv4.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    # O Nginx é o único serviço nas duas redes: recebe do Caddy pela "borda" e
+    # encaminha /api/ ao backend pela "interna".
+    networks:
+      - borda
+      - interna
 
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
-    env_file: .env
+    mem_limit: 256m
+    logging: *logging
+    # O Caddy fica exposto à internet: recebe apenas o domínio, nunca credenciais.
+    environment:
+      APP_DOMAIN: "${APP_DOMAIN:?Defina APP_DOMAIN no .env com o domínio público do sistema, por exemplo sistema.eletromotosbh.com.br}"
     depends_on:
-      - frontend
+      frontend:
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
@@ -49,9 +134,42 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    # Somente a "borda": o Caddy alcança o Nginx, mas não o backend nem o banco.
+    networks:
+      - borda
+
+  # Lê os vídeos em modo somente leitura.
+  backup:
+    <<: *restic
+    profiles: ["backup"]
+    volumes:
+      - vistorias_data:/origem/vistorias:ro
+      - restic_cache:/cache
+
+  # Única forma de escrita no volume de vídeos a partir de um backup; usado por
+  # scripts/restaurar-backup.sh --restaurar, que exige o volume vazio.
+  restauracao:
+    <<: *restic
+    profiles: ["restauracao"]
+    volumes:
+      - vistorias_data:/origem/vistorias
+      - restic_cache:/cache
+
+# borda:   Caddy e Nginx. Rede comum, com saída para a internet (o Caddy precisa
+#          dela para obter e renovar os certificados HTTPS).
+# interna: Nginx, backend e PostgreSQL. internal: true remove a rota para fora do
+#          host: esses serviços não acessam a internet e não podem publicar portas.
+# backup:  somente o restic, com saída para o repositório externo.
+networks:
+  borda:
+  interna:
+    internal: true
+  backup:
 
 volumes:
   postgres_data:
   vistorias_data:
   caddy_data:
   caddy_config:
+  # Cache do índice do restic: evita baixar metadados do repositório a cada execução.
+  restic_cache:

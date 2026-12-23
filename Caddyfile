@@ -1,12 +1,37 @@
 {$APP_DOMAIN} {
     encode zstd gzip
 
+    # Log de acesso em JSON na saída padrão (rotacionado pelo Docker). O Caddy já
+    # registra Cookie, Set-Cookie e Authorization sem valor; os filtros abaixo
+    # removem esses campos e também o token CSRF, para que nenhuma credencial
+    # chegue aos logs.
+    log {
+        output stdout
+        format filter {
+            request>headers>Cookie delete
+            request>headers>Authorization delete
+            request>headers>Proxy-Authorization delete
+            request>headers>X-Xsrf-Token delete
+            resp_headers>Set-Cookie delete
+            wrap json
+        }
+    }
+
     header {
         -Server
         X-Content-Type-Options "nosniff"
         X-Frame-Options "DENY"
         Referrer-Policy "strict-origin-when-cross-origin"
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+        # O frontend não carrega nada externo nem usa scripts ou estilos inline.
+        # Em modo Report-Only o navegador apenas registra violações no console,
+        # sem bloquear; promover para Content-Security-Policy após validar.
+        Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
+        # Recursos do navegador que o sistema não usa. O envio de vídeo por
+        # <input type="file"> não depende da permissão de câmera.
+        Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
     }
 
     reverse_proxy frontend:80

@@ -1,6 +1,8 @@
 services:
   postgres:
-    image: postgres:17
+    # Exatamente a imagem do banco local atual (17.11-1.pgdg13+2), já presente
+    # nesta máquina: recriar o container não troca a versão do PostgreSQL.
+    image: postgres:17.11@sha256:f4c66b820c6f974249089d3d16d86a3698eae11e8746eb6644b2271031e91232
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Defina POSTGRES_DB no .env}
       POSTGRES_USER: ${POSTGRES_USER:?Defina POSTGRES_USER no .env}

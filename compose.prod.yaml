@@ -1,8 +1,9 @@
 services:
   postgres:
-    image: postgres:17
+    # Mesma imagem do compose.yaml: a homologação local usa o mesmo volume do
+    # banco local, que permanece na versão 17.11.
+    image: postgres:17.11@sha256:f4c66b820c6f974249089d3d16d86a3698eae11e8746eb6644b2271031e91232
     restart: unless-stopped
-    env_file: .env
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Defina POSTGRES_DB no .env}
       POSTGRES_USER: ${POSTGRES_USER:?Defina POSTGRES_USER no .env}
@@ -19,13 +20,26 @@ services:
   backend:
     build: ./backend
     restart: unless-stopped
-    env_file: .env
+    # Somente as variáveis de que o backend precisa. As APP_ADMIN_* são usadas
+    # apenas para criar o primeiro administrador e podem ser removidas depois.
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?Defina POSTGRES_DB no .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Defina POSTGRES_USER no .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+      APP_ADMIN_NOME: ${APP_ADMIN_NOME:-}
+      APP_ADMIN_EMAIL: ${APP_ADMIN_EMAIL:-}
+      APP_ADMIN_SENHA: ${APP_ADMIN_SENHA:-}
       APP_VIDEOS_DIRETORIO: /data/vistorias
     depends_on:
       postgres:
         condition: service_healthy
+    # Mesmos healthchecks da produção (compose.server.yaml).
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/api/status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
     volumes:
       - vistorias_data:/data/vistorias
 
@@ -33,9 +47,17 @@ services:
     build: ./frontend
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    # Homologação local: acessível apenas nesta máquina, não pela rede.
     ports:
-      - "${APP_HTTP_PORT:-8081}:80"
+      - "127.0.0.1:${APP_HTTP_PORT:-8081}:80"
 
 volumes:
   postgres_data:
