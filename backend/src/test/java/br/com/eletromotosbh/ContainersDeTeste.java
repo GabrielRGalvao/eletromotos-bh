@@ -15,6 +15,6 @@ public class ContainersDeTeste {
     @Bean
     @ServiceConnection
     PostgreSQLContainer postgres() {
-        return new PostgreSQLContainer("postgres:17");
+        return new PostgreSQLContainer("postgres:17.12");
     }
 }
